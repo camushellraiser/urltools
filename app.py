@@ -43,7 +43,7 @@ LANGUAGE_MAP['es-LATAM'] = '/content/lifetech/latin-america/en-mx'
 
 # URL Converter: original multi-sheet workflow.
 def get_default_project_code():
-    return 'GTS2600XX'
+    return 'GTS2700XX'
 
 
 def detect_header_marketing(df):
