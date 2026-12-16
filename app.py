@@ -444,7 +444,7 @@ send('streamlit:componentReady',{apiVersion:1});resize();
 
 
 @st.cache_resource(show_spinner=False)
-def aem_component_directory():
+def aem_component_directory(html_digest):
     directory = tempfile.TemporaryDirectory(prefix='aem_url_workspace_')
     Path(directory.name, 'index.html').write_text(AEM_DASHBOARD_HTML, encoding='utf-8')
     return directory
@@ -452,9 +452,11 @@ def aem_component_directory():
 
 def render_aem_dashboard(groups, selected_types, dataset):
     from streamlit.components.v1 import declare_component
-    component = declare_component('aem_url_workspace', path=aem_component_directory().name)
+    html_digest = hashlib.sha256(AEM_DASHBOARD_HTML.encode('utf-8')).hexdigest()
+    component = declare_component('aem_url_workspace_' + html_digest[:16],
+                                  path=aem_component_directory(html_digest).name)
     return component(groups=groups, types=list(selected_types), dataset=dataset,
-                     key=widget_key('aem_workspace'), default=None)
+                     key=widget_key('aem_workspace_' + html_digest[:16]), default=None)
 
 
 def render_aem_urls():
