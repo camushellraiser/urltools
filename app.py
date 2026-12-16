@@ -130,7 +130,10 @@ def process_all_sheets(file):
                     val=row.get(col)
                     if pd.notna(val) and str(val).strip().lower() in ['x','yes','✓','✔']:
                         marketing_records.append({'Original URL':murl,'Language':lang,'Localized Path':LANGUAGE_MAP[lang]+cleaned})
-    return pd.DataFrame(marketing_records),pd.DataFrame(product_records)
+    # Remove exact duplicates while preserving different languages.
+    df_marketing = pd.DataFrame(marketing_records).drop_duplicates().reset_index(drop=True)
+    df_product = pd.DataFrame(product_records).drop_duplicates().reset_index(drop=True)
+    return df_marketing, df_product
 
 
 def render_url_converter():
