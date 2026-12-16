@@ -2,7 +2,6 @@ import io
 import html
 import re
 import zipfile
-import traceback
 import hashlib
 import tempfile
 from pathlib import Path
@@ -16,13 +15,31 @@ from openpyxl.utils import get_column_letter
 
 st.set_page_config(page_title='Thermo Fisher | URL Tools', page_icon='🌐', layout='wide')
 st.markdown('''<style>
-.block-container {padding-top:2rem;padding-bottom:3rem;max-width:1500px;}
-.hero {padding:2rem 2.2rem;border-radius:24px;background:linear-gradient(135deg,#071a2c,#0b5d5b);color:white;margin-bottom:1.2rem;box-shadow:0 12px 35px rgba(0,0,0,.14)}
-.hero h1 {font-size:2.35rem;margin:0 0 .35rem 0;}
-.hero p {opacity:.88;margin:0;font-size:1.05rem;}
-.pill {display:inline-block;padding:.32rem .68rem;margin:.18rem .18rem .18rem 0;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);font-size:.88rem;}
-[data-testid="stMetric"] {background:rgba(127,127,127,.07);border:1px solid rgba(127,127,127,.15);padding:14px;border-radius:18px;}
-</style><div class="hero"><h1>🌐 Thermo Fisher | URL Tools</h1><p>Marketing URL conversion, Product Inclusion Lists and AEM translation URL generation in one place.</p><br><span class="pill">URL Converter</span><span class="pill">Naming Converter</span><span class="pill">AEM URLs</span><span class="pill">Excel exports</span></div>''', unsafe_allow_html=True)
+.block-container {padding-top:1.5rem;padding-bottom:3rem;max-width:1320px;}
+.hero {display:flex;align-items:center;gap:18px;padding:22px 26px;border-radius:20px;background:linear-gradient(120deg,#0b1f33,#0b6b68);color:white;margin-bottom:12px;box-shadow:0 8px 24px #0b1f3315;}
+.hero-mark {width:52px;height:52px;border-radius:14px;background:#ffffff19;display:grid;place-items:center;font-size:28px;flex:none;}
+.hero h1 {font-size:1.65rem;line-height:1.25;margin:0;padding:0;color:white;}.hero p {opacity:.84;margin:5px 0 0;font-size:.92rem;}.hero-edition {margin-left:auto;white-space:nowrap;font-size:.78rem;opacity:.85;}
+[data-testid="stTabs"] [role="tablist"] {display:flex;gap:10px;align-items:stretch;margin:10px 0 16px;}
+[data-testid="stTabs"] [role="tab"] {flex:1 1 0;justify-content:center;min-height:58px;border:1px solid #8799a333;border-radius:12px;padding:10px 12px;white-space:normal;}
+[data-testid="stTabs"] [role="tab"][aria-selected="true"] {background:#0b6b6815;border-color:#0b6b68;color:inherit;font-weight:650;}
+[data-testid="stTabs"] [data-baseweb="tab-highlight"] {display:none;}
+[data-testid="stMetric"] {background:#8799a30b;border:1px solid #8799a333;padding:14px 18px;border-radius:14px;}
+.ws-metrics {display:grid;grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));gap:12px;margin:6px 0 12px;}
+.ws-stat {background:#8799a30b;border:1px solid #8799a333;border-radius:14px;padding:15px 18px;min-width:0;}
+.ws-stat-label {display:flex;align-items:center;gap:8px;font-size:.82rem;opacity:.82;}.ws-stat-label svg {width:16px;height:16px;flex:none;}.ws-stat-value {font-size:1.75rem;font-weight:650;line-height:1.25;margin-top:9px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;}
+.ws-stat-value.small {font-size:1.15rem;line-height:1.8;}.ws-source {display:flex;align-items:center;gap:10px;padding:11px 15px;border:1px solid #8799a333;border-radius:12px;margin:0 0 10px;overflow-wrap:anywhere;}.ws-source svg {width:19px;height:19px;flex:none;color:#0b8b80;}.ws-source small {display:block;opacity:.7;}.ws-center {text-align:center;}.ws-center h3 {font-size:1.12rem;margin:0;padding:0;}.ws-center p {font-size:.82rem;opacity:.72;margin:4px 0 0;}
+[class*="st-key-aem_selector_"] [data-testid="stButton"] button {width:100%;height:142px;min-height:142px;border-radius:13px;display:flex;align-items:center;justify-content:center;padding:10px 5px;}
+[class*="st-key-aem_selector_"] [data-testid="stButton"] button [data-testid="stMarkdownContainer"] {display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;}
+[class*="st-key-aem_selector_"] [data-testid="stButton"] button p {text-align:center;line-height:1.25;font-size:.86rem;min-height:20px;margin:4px 0;}
+[class*="st-key-aem_selector_"] [data-testid="stButton"] button[kind="primary"] {background:#0b6b6818;border:1px solid #0b6b6888;color:inherit;}
+[class*="st-key-aem_selector_"] [data-testid="stButton"] button[kind="primary"]:hover {background:#0b6b682b;}
+[class*="st-key-aem_selector_"] [data-testid="stButton"] button[kind="secondary"] {border:1px solid #8799a34d;}
+[class*="st-key-aem_selector_"] [data-testid="stButton"] button p:first-child {font-size:1.35rem;color:#0b8b80;}
+[class*="st-key-aem_selector_"] [data-testid="stButton"] button p:nth-child(2) {min-height:34px;display:flex;align-items:center;justify-content:center;}
+[class*="st-key-aem_selector_"] [data-testid="stButton"] button p:last-child {font-size:.78rem;opacity:.85;}
+[data-testid="stCodeBlock"] pre {white-space:pre-wrap!important;overflow-wrap:anywhere;}
+@media(max-width:720px){.hero{padding:16px;}.hero h1{font-size:1.2rem;}.hero-edition{display:none;}.ws-metrics{gap:6px;}.ws-stat{padding:10px;}.ws-stat-value{font-size:1.35rem;}.ws-stat-value.small{font-size:.9rem;}}
+</style><div class="hero"><div class="hero-mark">🌐</div><div><h1>Thermo Fisher | URL Tools</h1><p>Web Localization Workspace</p></div><div class="hero-edition">2027 · Workspace Edition</div></div>''', unsafe_allow_html=True)
 
 AUTHOR = 'https://author-prod-use1.aemprod.thermofisher.net'
 LOCALES = {
@@ -54,19 +71,22 @@ def detect_header_marketing(df):
         cells = [str(cell).lower() if pd.notna(cell) else '' for cell in row]
         if any('page title' in cell for cell in cells) and any('url' in cell for cell in cells):
             return i
-    return 0
-
-
-def detect_header_language(df):
-    for i,row in df.iterrows():
-        if any(re.match(r'[a-z]{2}-[A-Z]{2}',str(c)) for c in row if pd.notna(c)):
-            return i
-    return 0
+    return detect_header_language(df)
 
 
 def normalize_lang_column(colname):
-    match = re.match(r'([a-z]{2}-[A-Z]{2})',str(colname))
-    return match.group(1) if match else None
+    text = str(colname).strip()
+    for lang in LANGUAGE_MAP:
+        if re.match(re.escape(lang) + r'(?![A-Za-z0-9-])', text, re.I):
+            return lang
+    return None
+
+
+def detect_header_language(df):
+    for i, row in df.iterrows():
+        if any(normalize_lang_column(c) for c in row if pd.notna(c)):
+            return i
+    return 0
 
 
 def make_excel_buffer(df):
@@ -85,16 +105,20 @@ def make_product_excel_buffer(df_ids):
         ws=writer.sheets['Sheet1']
         ws['A1']='ERP'
         for cell in ws['A']:
+            if cell.value is not None:
+                cell.value = str(cell.value)
+                cell.data_type = 's'
             cell.number_format='@'
             cell.alignment=Alignment(horizontal='left')
         ws.column_dimensions[get_column_letter(1)].width=20
     return buf.getvalue()
 
 
-def process_all_sheets(file):
+def process_all_sheets(file, with_stats=False):
     xls=pd.ExcelFile(file)
     marketing_records=[]
     product_records=[]
+    recognized = []
     for idx,sheet in enumerate(xls.sheet_names):
         preview=pd.read_excel(xls,sheet_name=sheet,header=None)
         header_row=detect_header_marketing(preview) if idx==0 else detect_header_language(preview)
@@ -103,6 +127,7 @@ def process_all_sheets(file):
         lang_cols={col:normalize_lang_column(col) for col in df.columns if normalize_lang_column(col) in LANGUAGE_MAP}
         if not lang_cols:
             continue
+        recognized.append(sheet)
         for _,row in df.iterrows():
             cells=list(row)
             pid=None
@@ -136,66 +161,146 @@ def process_all_sheets(file):
     # Remove exact duplicates while preserving different languages.
     df_marketing = pd.DataFrame(marketing_records).drop_duplicates().reset_index(drop=True)
     df_product = pd.DataFrame(product_records).drop_duplicates().reset_index(drop=True)
-    return df_marketing, df_product
+    xls.close()
+    stats = {'duplicates': len(marketing_records) + len(product_records) - len(df_marketing) - len(df_product), 'recognized': recognized}
+    return (df_marketing, df_product, stats) if with_stats else (df_marketing, df_product)
+
+
+WORKSPACE_ICONS = {
+    'files': '<rect x="8" y="7" width="12" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12"/>',
+    'globe': '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18Z"/>',
+    'link': '<path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/>',
+    'hash': '<path d="M5 9h14M4 15h14M10 3L6 21M18 3l-4 18"/>',
+    'package': '<path d="m3 7 9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/>',
+    'languages': '<path d="M3 5h12M9 3v2M5 8c2 4 5 7 9 9M13 5c-1 6-5 10-10 13M14 21l4-10 4 10M15 18h6"/>',
+    'check': '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="m8 12 3 3 5-6"/>',
+    'copy': '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+}
+
+
+def workspace_icon(name):
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+WORKSPACE_ICONS[name]+'</svg>'
+
+
+def metric_cards(items):
+    cards = []
+    for label, value, icon in items:
+        value = str(value)
+        small = ' small' if len(value) > 7 else ''
+        cards.append(f'<div class="ws-stat"><div class="ws-stat-label">{workspace_icon(icon)}{html.escape(label)}</div><div class="ws-stat-value{small}">{html.escape(value)}</div></div>')
+    st.markdown(f'<div class="ws-metrics" style="--cols:{len(items)}">'+''.join(cards)+'</div>', unsafe_allow_html=True)
+
+
+def upload_key(name):
+    return widget_key(name) + '_' + str(st.session_state.get(name + '_generation', 0))
+
+
+def clear_upload(name):
+    st.session_state[name + '_generation'] = st.session_state.get(name + '_generation', 0) + 1
+    if name == 'converter_upload':
+        for key in ('_project_cache', 'shared_languages', 'shared_marketing', 'shared_product', 'naming_result', 'naming_result_signature'):
+            st.session_state.pop(key, None)
+
+
+def project_data(uploaded):
+    if uploaded is None:
+        return None
+    data = uploaded.getvalue()
+    digest = hashlib.sha256(data).hexdigest()
+    cached = st.session_state.get('_project_cache')
+    if cached and cached[0] == digest:
+        return cached[1]
+    try:
+        marketing, product, stats = process_all_sheets(io.BytesIO(data), with_stats=True)
+        if not stats['recognized']:
+            raise ValueError('No supported language headers found. Check the request form template.')
+        langs = sorted(set(marketing.get('Language', pd.Series(dtype=str)).tolist() + product.get('Language', pd.Series(dtype=str)).tolist()))
+        result = {'marketing': marketing, 'product': product, 'stats': stats, 'languages': langs, 'error': None}
+    except Exception as exc:
+        result = {'error': str(exc)}
+    st.session_state['_project_cache'] = (digest, result)
+    return result
+
+
+def render_project_overview():
+    uploaded = st.session_state.get(upload_key('converter_upload'))
+    data = project_data(uploaded)
+    if uploaded is None:
+        st.markdown('<div class="ws-source">'+workspace_icon('files')+'<div><b>Current project</b><small>Upload a request workbook in URL Converter to share it across the workspace.</small></div></div>', unsafe_allow_html=True)
+        return
+    if data['error']:
+        st.warning('Current project workbook could not be processed. See URL Converter for details.')
+        return
+    gts = str(st.session_state.get(widget_key('converter_gts')) or get_default_project_code()).strip() or get_default_project_code()
+    st.markdown('<div class="ws-source">'+workspace_icon('check')+'<div><b>Current project · '+html.escape(uploaded.name)+'</b><small>Workbook available across all three tools</small></div></div>', unsafe_allow_html=True)
+    m,p = data['marketing'],data['product']
+    metric_cards([('GTS ID',gts,'hash'),('Marketing pages',m['Original URL'].nunique() if not m.empty else 0,'files'),('Product IDs',p['Product ID'].nunique() if not p.empty else 0,'package'),('Languages',len(data['languages']),'languages')])
+    st.caption('Detected languages: '+(' · '.join(LOCALES[l]['flag']+' '+l for l in data['languages']) or 'None'))
+
+
+def zip_outputs(files):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+        for name, content in files.items():
+            safe_name = '/'.join(part.replace('\\', '_').replace(':', '_') for part in name.split('/') if part not in ('', '.', '..'))
+            zf.writestr(safe_name, content)
+    return buf.getvalue()
 
 
 def render_url_converter():
     st.subheader('🔗 URL Converter')
-    st.caption('Process all sheets to generate Marketing URLs and Product Inclusion Lists.')
-    project_code=st.text_input('GTS ID',value=get_default_project_code(),key=widget_key('converter_gts')).strip() or get_default_project_code()
-    st.session_state['shared_gts']=project_code
-    uploaded=st.file_uploader('Upload an Excel File',type=['xlsx'],key=widget_key('converter_upload'))
-    if not uploaded:
-        if st.button('🔁 Reset',key='converter_reset_empty'):
-            reset_application()
-        for k in ('shared_languages','shared_marketing','shared_product'):
-            st.session_state.pop(k,None)
-        st.info('Upload an .xlsx workbook to begin.')
-        return
-    try:
-        df_marketing,df_product=process_all_sheets(io.BytesIO(uploaded.getvalue()))
-    except Exception as exc:
-        st.error(f'Could not process workbook: {exc}')
-        with st.expander('Technical error details'):
-            st.code(traceback.format_exc())
-        return
-    st.session_state['shared_languages']=sorted(set(df_marketing.get('Language',pd.Series(dtype=str)).tolist()+df_product.get('Language',pd.Series(dtype=str)).tolist()))
-    st.session_state['shared_marketing']=not df_marketing.empty
-    st.session_state['shared_product']=not df_product.empty
-    buffers_all={}
+    st.caption('Extract Marketing URLs and Product Inclusion Lists from all worksheets.')
+    a,b = st.columns([1,2])
+    with a:
+        project_code = st.text_input('GTS ID', value=get_default_project_code(), key=widget_key('converter_gts')).strip() or get_default_project_code()
+    with b:
+        uploaded = st.file_uploader('Upload an Excel File', type=['xlsx'], key=upload_key('converter_upload'))
+    st.session_state['shared_gts'] = project_code
+    for key in ('shared_languages','shared_marketing','shared_product'):
+        st.session_state.pop(key, None)
+    if uploaded is None:
+        st.info('Upload an .xlsx request workbook to begin.')
+        return {}
+    st.button('Clear workbook', key=widget_key('clear_converter'), on_click=clear_upload, args=('converter_upload',))
+    data = project_data(uploaded)
+    if data['error']:
+        st.error('Could not process workbook: '+data['error'])
+        return {}
+    df_marketing,df_product = data['marketing'],data['product']
+    st.session_state['shared_languages'] = data['languages']
+    st.session_state['shared_marketing'] = not df_marketing.empty
+    st.session_state['shared_product'] = not df_product.empty
+    metric_cards([('Marketing URLs',len(df_marketing),'link'),('Product entries',len(df_product),'package'),('Duplicates removed',data['stats']['duplicates'],'copy')])
+    buffers_all = {}
     if not df_marketing.empty:
-        df_marketing=df_marketing.sort_values(by=['Language','Original URL'],ascending=[True,True]).reset_index(drop=True)
-        st.header('Marketing URLs')
-        st.dataframe(df_marketing,use_container_width=True)
-        name=f'{project_code} - Converted URLs.xlsx'
-        content=make_excel_buffer(df_marketing)
-        st.download_button('📥 Download Converted URLs',content,file_name=name,mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='converter_marketing')
-        buffers_all[name]=content
-    else:
-        st.warning('No marketing URLs found.')
-    if not df_product.empty:
-        st.header('Product Inclusion List')
-        for lang in sorted(df_product['Language'].unique()):
-            df_lang=df_product[df_product['Language']==lang][['Product ID']]
-            st.subheader(lang)
-            st.table(df_lang)
-            content=make_product_excel_buffer(df_lang)
-            name=f'Product Inclusion List_{project_code}_{lang}.xlsx'
-            st.download_button('📥 Download Inclusion List',content,file_name=name,mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key=f'converter_product_{lang}')
+        df_marketing = df_marketing.sort_values(['Language','Original URL']).reset_index(drop=True)
+        with st.expander(f'Marketing URLs · {len(df_marketing)} localized URLs', expanded=True):
+            q = st.text_input('Search marketing URLs', key=widget_key('marketing_search'))
+            view = df_marketing[df_marketing.astype(str).apply(lambda col: col.str.contains(q,case=False,regex=False)).any(axis=1)] if q else df_marketing
+            st.dataframe(view,use_container_width=True,hide_index=True)
+            name=f'{project_code} - Converted URLs.xlsx'
+            content=make_excel_buffer(df_marketing)
+            st.download_button('📥 Download Converted URLs',content,file_name=name,mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='converter_marketing')
             buffers_all[name]=content
     else:
-        st.warning('No product entries found.')
+        st.caption('No marketing URLs found.')
+    if not df_product.empty:
+        st.markdown('#### Product Inclusion Lists')
+        for lang in sorted(df_product['Language'].unique()):
+            df_lang=df_product[df_product['Language']==lang][['Product ID']]
+            with st.expander(f"{LOCALES[lang]['flag']} {lang} · {len(df_lang)} ERP IDs"):
+                q=st.text_input('Search ERP IDs',key=widget_key('product_search_'+lang))
+                view=df_lang[df_lang['Product ID'].astype(str).str.contains(q,case=False,regex=False)] if q else df_lang
+                st.dataframe(view,use_container_width=True,hide_index=True)
+                content=make_product_excel_buffer(df_lang)
+                name=f'Product Inclusion List_{project_code}_{lang}.xlsx'
+                st.download_button('📥 Download Inclusion List',content,file_name=name,mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key=f'converter_product_{lang}')
+                buffers_all[name]=content
+    else:
+        st.caption('No product entries found.')
     if buffers_all:
-        zip_buf=io.BytesIO()
-        with zipfile.ZipFile(zip_buf,'w',compression=zipfile.ZIP_DEFLATED) as zf:
-            for name,content in buffers_all.items():
-                zf.writestr(name,content)
-        _,center,right=st.columns([1,1,1])
-        with center:
-            st.download_button('📥 Download All',zip_buf.getvalue(),file_name=f'{project_code} - All Downloads.zip',mime='application/zip',key='converter_all')
-        with right:
-            if st.button('🔁 Reset',key='converter_reset'):
-                reset_application()
+        st.download_button('📥 Download all conversion files (.zip)',zip_outputs(buffers_all),file_name=f'{project_code} - All Downloads.zip',mime='application/zip',key='converter_all',use_container_width=True,type='primary')
+    return buffers_all
 
 # AEM URLs: first-sheet translation workflow with a country workspace.
 AEM_URL_TYPES = (
@@ -261,7 +366,7 @@ def parse(file_bytes):
                          max(1, url_col - 1))
         lang_cols = {}
         for c in range(1, ws.max_column + 1):
-            h = clean_header(ws.cell(header_row, c).value)
+            h = normalize_lang_column(clean_header(ws.cell(header_row, c).value))
             if h in LOCALES:
                 lang_cols[h] = c
         # Merge exact repeated URLs, retaining each page's actual language selections.
@@ -407,9 +512,8 @@ AEM_DASHBOARD_HTML = r'''<!doctype html>
 *{box-sizing:border-box}body{margin:0;padding:2px 2px 8px;background:transparent;color:var(--text)}button,input,select{font:inherit;color:inherit}button,a,input,select{ -webkit-tap-highlight-color:transparent}button{cursor:pointer}button:disabled{cursor:default;opacity:.45}a{color:inherit;text-decoration:none}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}svg{width:16px;height:16px;flex:none;vertical-align:middle} .toolbar{display:flex;align-items:center;gap:12px;margin:4px 0 14px;flex-wrap:wrap}.search{display:flex;align-items:center;gap:9px;flex:1;min-width:200px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:0 12px;color:var(--muted)}.search input{border:0;background:transparent;min-width:0;width:100%;height:42px;outline:none;color:var(--text)}.search:focus-within{border-color:var(--accent)}.search input:focus-visible{outline:none}.page-size{display:flex;align-items:center;gap:8px;color:var(--muted);white-space:nowrap}.page-size select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px}.legend{display:flex;align-items:center;gap:18px;font-size:12px;color:var(--muted);margin:0 0 13px}.legend span{display:flex;align-items:center;gap:6px}.country{border:1px solid var(--line);border-radius:15px;background:var(--bg);margin-bottom:12px;overflow:hidden}.country-head{display:flex;align-items:center;gap:12px;width:100%;border:0;background:transparent;text-align:left;padding:15px 18px}.country-head:hover{background:var(--surface)}.flag{font-size:25px;line-height:1}.country-name{font-size:16px;font-weight:650;line-height:1.4}.country-meta{font-size:12px;color:var(--muted);margin-top:2px}.head-text{flex:1;min-width:0}.chevron{color:var(--muted);transition:transform .15s}.country-head[aria-expanded=true] .chevron{transform:rotate(180deg)}.country-body{padding:0 18px 14px;border-top:1px solid var(--line)}.page{padding:17px 0;border-bottom:1px solid var(--line)}.page:last-child{border-bottom:0}.page-title{display:flex;align-items:baseline;gap:9px;font-size:15px;font-weight:650;line-height:1.4;margin-bottom:11px;overflow-wrap:anywhere}.number{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;font-weight:500;min-width:20px}.aem-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}.split{display:flex;align-items:stretch;min-width:0;min-height:64px;border:1px solid var(--line);border-radius:11px;overflow:hidden;background:var(--bg)}.split.original{background:var(--surface);margin-bottom:9px;min-height:60px}.split.original:last-child{margin-bottom:0}.split a{display:flex;align-items:center;gap:8px;flex:1;min-width:0;padding:10px 12px;line-height:1.25}.split a:hover,.split .copy:hover{background:var(--hover)}.split a:focus-visible,.split button:focus-visible{outline-offset:-3px}.split .label{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px}.label strong{font-weight:600;font-size:13px;overflow-wrap:anywhere}.label small{font-size:12px;color:var(--muted);font-weight:500}.split .open-icon{color:var(--muted);width:14px;height:14px}.split .copy{display:flex;align-items:center;justify-content:center;align-self:stretch;flex:none;width:42px;border:0;border-left:1px solid var(--line);background:transparent;color:var(--muted)}.split .copy.copied{color:var(--success);background:var(--hover)}.original .label strong{font-size:14px}.original .copy{width:48px}.original .globe{width:20px;height:20px;color:var(--accent)}.pagination{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}.pager{display:flex;gap:7px;align-items:center}.pager button,.manual-close{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 10px}.pager button:not(:disabled):hover,.manual-close:hover{background:var(--hover)}.empty{border:1px dashed var(--line);border-radius:10px;padding:18px;text-align:center;color:var(--muted)}.feedback{font-size:12px;color:var(--success);min-height:16px;margin:4px 0}.manual{padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:10px;margin:10px 0}.manual input{width:100%;padding:8px;margin:8px 0;border:1px solid var(--line);border-radius:6px;background:var(--bg)}[hidden]{display:none!important}
 @media(max-width:1000px){.aem-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){.aem-grid{grid-template-columns:1fr}.country-head{padding:12px}.country-body{padding:0 12px 12px}.toolbar{gap:8px}.search{min-width:100%}.pagination{flex-wrap:wrap}}
 
-.stats-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px}.stat{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 20px;min-width:0}.stat-label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}.stat-value{font-size:32px;font-weight:650;line-height:1.25;margin-top:10px;font-variant-numeric:tabular-nums}.filter-panel{border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:20px}.filter-heading{text-align:center;font-size:17px;font-weight:650;margin:0 0 5px}.filter-count,.filter-note{text-align:center;color:var(--muted);font-size:12px}.type-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:16px 0}.type-card{display:grid;grid-template-rows:28px 40px 20px;align-items:center;justify-items:center;gap:7px;min-width:0;height:126px;padding:10px 6px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--muted);text-align:center}.type-card[aria-pressed=true]{background:var(--hover);border-color:var(--accent);color:var(--accent)}.type-card:hover{border-color:var(--accent)}.type-card .type-icon svg{width:24px;height:24px}.type-label{font-weight:600;font-size:13px;line-height:1.25;overflow-wrap:anywhere}.type-actions{display:flex;justify-content:center;gap:12px;margin:0 0 12px}.type-actions button{display:flex;justify-content:center;align-items:center;gap:7px;width:150px;max-width:45%;height:38px;border:1px solid var(--line);border-radius:9px;background:var(--bg)}.type-actions button:hover{background:var(--hover)}@media(max-width:650px){.type-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.type-card:last-child:nth-child(odd){grid-column:1/-1;width:calc((100% - 10px)/2);justify-self:center}.stat{padding:12px}.stat-value{font-size:26px}.stat-label{font-size:11px}.filter-panel{padding:12px}}@media(max-width:360px){.stat-label{flex-direction:column;align-items:flex-start}.stats-grid{gap:5px}}
 </style></head><body>
-<div id="workspace"><div id="stats" class="stats-grid"></div><section class="filter-panel" aria-label="URL types"><h2 class="filter-heading">URL types</h2><div id="filter-count" class="filter-count" aria-live="polite"></div><div id="type-grid" class="type-grid"></div><div class="type-actions"><button id="select-all" type="button"></button><button id="unselect-all" type="button"></button></div><div class="filter-note">Selections apply to the URL workspace and Excel export.</div></section><div class="toolbar"><label class="search"><span id="search-icon"></span><input id="search" type="search" placeholder="Search page titles or URLs…" aria-label="Search page titles or URLs"></label><label class="page-size">Pages per country <select id="page-size"><option>10</option><option>25</option><option>50</option></select></label></div><div class="legend"><span id="open-legend"></span><span id="copy-legend"></span></div><div id="manual" class="manual" hidden><div>Clipboard access is blocked. Copy the selected address manually.</div><input id="manual-url" readonly aria-label="URL to copy"><button class="manual-close" id="manual-close">Close</button></div><div id="groups"></div><div class="feedback" id="feedback" role="status" aria-live="polite"></div></div>
+<div id="workspace"><div class="toolbar"><label class="search"><span id="search-icon"></span><input id="search" type="search" placeholder="Search page titles or URLs…" aria-label="Search page titles or URLs"></label><label class="page-size">Pages per country <select id="page-size"><option>10</option><option>25</option><option>50</option></select></label></div><div class="legend"><span id="open-legend"></span><span id="copy-legend"></span></div><div id="manual" class="manual" hidden><div>Clipboard access is blocked. Copy the selected address manually.</div><input id="manual-url" readonly aria-label="URL to copy"><button class="manual-close" id="manual-close">Close</button></div><div id="groups"></div><div class="feedback" id="feedback" role="status" aria-live="polite"></div></div>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -422,10 +526,6 @@ function send(type,extra={}){window.parent.postMessage({isStreamlitMessage:true,
 function resize(){const h=Math.ceil($('workspace').getBoundingClientRect().height+12);if(h!==lastHeight){lastHeight=h;send('streamlit:setFrameHeight',{height:h})}}
 new ResizeObserver(resize).observe($('workspace'));
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
-const typeOptions=[['Original URL','globe'],['Local Author','pen'],['Regional Author','languages'],['Regional Sites / Rollout','network'],['Global Author','earth']];
-function renderFilters(){const stats=$('stats');stats.replaceChildren();const unique=new Set(groups.flatMap(g=>g.pages.map(p=>p.urls['Original URL']))).size;const pairs=groups.reduce((n,g)=>n+g.pages.length,0);for(const [label,value,icon] of [['Unique pages',unique,'files'],['Countries',groups.length,'globe'],['Selected links',pairs*types.length,'link']]){const card=el('div','stat');const heading=el('div','stat-label');const i=el('span');i.innerHTML=svg(icon);heading.append(i,el('span','',label));card.append(heading,el('div','stat-value',String(value)));stats.append(card)}$('filter-count').textContent=types.length+' of 5 selected';const host=$('type-grid');host.replaceChildren();for(const [label,icon] of typeOptions){const b=el('button','type-card');b.type='button';b.setAttribute('aria-pressed',String(types.includes(label)));const top=el('span','type-icon');top.innerHTML=svg(icon);const mark=el('span');mark.innerHTML=svg(types.includes(label)?'checked':'circle');b.append(top,el('span','type-label',label),mark);b.onclick=()=>{updateTypes(types.includes(label)?types.filter(t=>t!==label):[...types,label]);const next=[...host.children].find(n=>n.textContent===label);if(next)next.focus({preventScroll:true})};host.append(b)}}
-function updateTypes(next){types=typeOptions.map(t=>t[0]).filter(t=>next.includes(t));renderFilters();render();send('streamlit:setComponentValue',{value:types,dataType:'json'});}
-$('select-all').innerHTML=svg('checks')+' Select all';$('unselect-all').innerHTML=svg('x')+' Unselect all';$('select-all').onclick=()=>updateTypes(typeOptions.map(t=>t[0]));$('unselect-all').onclick=()=>updateTypes([]);
 function validURL(value){try{const u=new URL(value);return ['http:','https:'].includes(u.protocol)}catch{return false}}
 function applyTheme(theme){if(!theme)return;const dark=theme.base==='dark';const vars={'--bg':theme.backgroundColor|| (dark?'#111827':'#fff'),'--surface':theme.secondaryBackgroundColor||(dark?'#202b38':'#f5f7f8'),'--text':theme.textColor||(dark?'#e8eef4':'#172b3a'),'--muted':dark?'#aab8c5':'#61727e','--line':dark?'#394654':'#dce3e8','--accent':dark?'#6dd0c6':'#0b6b68','--hover':dark?'#243d40':'#e9f4f2','--success':dark?'#82d9a8':'#167347'};for(const [k,v] of Object.entries(vars))document.documentElement.style.setProperty(k,v);document.documentElement.style.colorScheme=dark?'dark':'light'}
 async function copyURL(value,button){let ok=false;try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(value);ok=true}}catch{}if(!ok){const t=el('textarea');t.value=value;t.style.cssText='position:fixed;left:-9999px;top:0';document.body.append(t);t.select();try{ok=document.execCommand('copy')}catch{}t.remove()}
@@ -437,7 +537,7 @@ for(const group of groups){const pages=group.pages.filter(p=>(p.title+' '+p.urls
 if(expanded.has(group.id)){const body=el('div','country-body');const max=Math.max(0,Math.ceil(pages.length/size)-1);const pos=Math.min(positions.get(group.id)||0,max);positions.set(group.id,pos);if(!pages.length||!types.length){body.append(el('div','empty',!types.length?'Select at least one URL type to display links.':'No matching pages.'))}else{pages.slice(pos*size,(pos+1)*size).forEach((p,i)=>{const card=el('article','page');const title=el('div','page-title');title.append(el('span','number',String(pos*size+i+1).padStart(2,'0')),el('span','',p.title));card.append(title);if(types.includes('Original URL')){const node=split(p,group,'Original URL');if(node)card.append(node)}const aem=types.filter(t=>t!=='Original URL');if(aem.length){const grid=el('div','aem-grid');for(const t of aem){const node=split(p,group,t);if(node)grid.append(node)}card.append(grid)}body.append(card)});if(max>0){const bar=el('div','pagination');bar.append(el('span','',`${pos*size+1}–${Math.min((pos+1)*size,pages.length)} of ${pages.length} pages`));const pager=el('div','pager');const prev=el('button','','Previous');prev.disabled=pos===0;prev.onclick=()=>{positions.set(group.id,pos-1);render()};const next=el('button','','Next');next.disabled=pos===max;next.onclick=()=>{positions.set(group.id,pos+1);render()};pager.append(prev,el('span','',`${pos+1} / ${max+1}`),next);bar.append(pager);body.append(bar)}}section.append(body)}host.append(section)}
 if(!matches)host.append(el('div','empty',q?'No pages match your search.':'No pages with supported URLs and selected locales.'));resize()}
 $('search').addEventListener('input',()=>{positions.clear();if($('search').value.trim())for(const g of groups)if(g.pages.some(p=>(p.title+' '+p.urls['Original URL']).toLowerCase().includes($('search').value.trim().toLowerCase())))expanded.add(g.id);render()});$('page-size').onchange=()=>{positions.clear();render()};
-window.addEventListener('message',event=>{if(event.source!==window.parent||event.data?.type!=='streamlit:render')return;const args=event.data.args||{};groups=args.groups||[];if(dataset===null)types=args.types||[];applyTheme(event.data.theme);if(dataset!==args.dataset){dataset=args.dataset;expanded=new Set(groups.length?[groups[0].id]:[]);positions.clear();$('search').value='';$('page-size').value='10';$('manual').hidden=true}else if(!expanded.size&&groups.length===1&&lastHeight===0){expanded.add(groups[0].id)}renderFilters();render()});
+window.addEventListener('message',event=>{if(event.source!==window.parent||event.data?.type!=='streamlit:render')return;const args=event.data.args||{};groups=args.groups||[];types=args.types||[];applyTheme(event.data.theme);if(dataset!==args.dataset){dataset=args.dataset;expanded=new Set(groups.length?[groups[0].id]:[]);positions.clear();$('search').value='';$('page-size').value='10';$('manual').hidden=true}else if(!expanded.size&&groups.length===1&&lastHeight===0){expanded.add(groups[0].id)}render()});
 send('streamlit:componentReady',{apiVersion:1});resize();
 </script></body></html>
 '''
@@ -459,46 +559,66 @@ def render_aem_dashboard(groups, selected_types, dataset):
                      key=widget_key('aem_workspace_' + html_digest[:16]), default=None)
 
 
+AEM_SELECTOR_ICONS = ('language', 'edit_document', 'translate', 'account_tree', 'public')
+
+
+def render_aem_selectors(groups):
+    key = widget_key('aem_selected_types')
+    if key not in st.session_state:
+        st.session_state[key] = list(AEM_URL_TYPES)
+    selected = st.session_state[key]
+    def toggle(t):
+        old = st.session_state[key]
+        st.session_state[key] = [v for v in AEM_URL_TYPES if (v in old) != (v == t)]
+    def select_all(value):
+        st.session_state[key] = list(AEM_URL_TYPES) if value else []
+    metric_cards([('Unique pages',len({p['urls']['Original URL'] for g in groups for p in g['pages']}),'files'),('Countries',len(groups),'globe'),('Selected links',sum(len(g['pages']) for g in groups)*len(selected),'link')])
+    with st.container(border=True):
+        st.markdown(f'<div class="ws-center"><h3>URL types</h3><p>{len(selected)} of 5 selected</p></div>',unsafe_allow_html=True)
+        cols=st.columns(5,gap='small')
+        for i,(col,t,icon) in enumerate(zip(cols,AEM_URL_TYPES,AEM_SELECTOR_ICONS)):
+            with col:
+                label=f':material/{icon}:\n\n{t}\n\n'+('✓ Selected' if t in selected else '○ Not selected')
+                with st.container(key=widget_key('aem_selector_card_'+str(i))):
+                    st.button(label,key=widget_key('aem_selector_'+str(i)),type='primary' if t in selected else 'secondary',use_container_width=True,on_click=toggle,args=(t,))
+        _,left,right,_=st.columns([1,1,1,1])
+        with left:
+            st.button('✓ Select all',key=widget_key('aem_all'),use_container_width=True,on_click=select_all,args=(True,))
+        with right:
+            st.button('× Unselect all',key=widget_key('aem_none'),use_container_width=True,on_click=select_all,args=(False,))
+        st.markdown('<div class="ws-center"><p>Selections apply to the URL workspace and Excel export.</p></div>',unsafe_allow_html=True)
+    return selected
+
+
 def render_aem_urls():
     st.subheader('🌐 AEM URL Workspace')
     st.caption('Translation links organized by market · First worksheet only · Excel export')
-    shared_file = st.session_state.get(widget_key('converter_upload'))
-    uploaded = st.file_uploader(
-        'Upload a separate translation request Excel (optional)' if shared_file is not None else 'Drop your translation request Excel here',
-        type=['xlsx', 'xlsm'],
-        help='Only the first worksheet is analyzed. A separate upload overrides the Tab 1 file for this tab only.',
-        key=widget_key('aem_upload'),
-    )
-    if uploaded is not None:
-        st.caption(f'Using separate upload: {uploaded.name}')
+    shared_file = st.session_state.get(upload_key('converter_upload'))
+    separate = st.file_uploader('Upload a separate translation request Excel (optional)' if shared_file is not None else 'Drop your translation request Excel here',type=['xlsx','xlsm'],help='A separate upload overrides the shared workbook for this tab only.',key=upload_key('aem_upload'))
+    uploaded = separate if separate is not None else shared_file
+    if separate is not None:
+        st.caption(f'Using separate upload: {separate.name}')
+        st.button('Clear separate workbook',key=widget_key('clear_aem'),on_click=clear_upload,args=('aem_upload',))
     elif shared_file is not None:
-        uploaded = shared_file
         st.info(f'Using the workbook from Tab 1: {uploaded.name}')
     if uploaded is None:
-        st.info('Upload an .xlsx or .xlsm file to begin. The original workbook is not modified.')
-        if st.button('🔁 Reset', key='aem_reset'):
-            reset_application()
-        return
-    file_bytes = uploaded.getvalue()
+        st.info('Upload a workbook here or in URL Converter to begin.')
+        return {}
+    file_bytes=uploaded.getvalue()
     try:
-        sheet, rows = parse(file_bytes)
+        sheet,rows=parse(file_bytes)
     except Exception as exc:
         st.error(str(exc))
-        if st.button('🔁 Reset', key='aem_reset'):
-            reset_application()
-        return
+        return {}
     st.caption(f'Source worksheet: {sheet}')
-    langs = sorted({lang for _, _, _, selected in rows for lang in selected})
-    latam_countries = list(LATAM)
+    langs=sorted({lang for _,_,_,selected in rows for lang in selected})
+    latam_countries=list(LATAM)
     if 'es-LATAM' in langs:
-        latam_countries = st.multiselect('LATAM destinations', list(LATAM), default=list(LATAM), key=widget_key('aem_latam'))
-    groups = build_aem_groups(rows, latam_countries)
-    selected_types = st.session_state.get(widget_key('aem_selected_types'), list(AEM_URL_TYPES))
-    dataset = hashlib.sha256(file_bytes + repr(latam_countries).encode('utf-8')).hexdigest()
-    selection = render_aem_dashboard(groups, selected_types, dataset)
-    if isinstance(selection, list):
-        selected_types = [t for t in AEM_URL_TYPES if t in selection]
-        st.session_state[widget_key('aem_selected_types')] = selected_types
+        latam_countries=st.multiselect('LATAM destinations',list(LATAM),default=list(LATAM),key=widget_key('aem_latam'))
+    groups=build_aem_groups(rows,latam_countries)
+    selected_types=render_aem_selectors(groups)
+    dataset=hashlib.sha256(file_bytes+repr(latam_countries).encode()).hexdigest()
+    render_aem_dashboard(groups,selected_types,dataset)
     if not groups:
         st.info('No supported pages with selected destinations were found in the first worksheet.')
     st.divider()
@@ -506,18 +626,16 @@ def render_aem_urls():
     st.caption('All selected destinations and pages · One worksheet per language · Clickable hyperlinks. Search and pagination affect the preview only.')
     if groups and selected_types:
         try:
-            output = make_excel(rows, latam_countries, selected_types)
-            st.download_button('⬇️ Download generated Excel', output, file_name='aem_translation_urls.xlsx',
-                               mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                               use_container_width=True, key='aem_download')
+            output=make_excel(rows,latam_countries,selected_types)
+            st.download_button('⬇️ Download generated Excel',output,file_name='aem_translation_urls.xlsx',mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',use_container_width=True,key='aem_download',type='primary')
+            return {('Separate AEM upload/' if separate is not None else 'AEM/')+'aem_translation_urls.xlsx':output}
         except Exception as exc:
             st.error(f'Could not generate Excel: {exc}')
     else:
-        st.button('⬇️ Download generated Excel', disabled=True, use_container_width=True, key='aem_download_disabled')
+        st.button('⬇️ Download generated Excel',disabled=True,use_container_width=True,key='aem_download_disabled')
         if not selected_types:
             st.caption('Select at least one URL type to enable Excel export.')
-    if st.button('🔁 Reset', key='aem_reset'):
-        reset_application()
+    return {}
 
 
 # Naming Converter: receives workbook metadata from Tab 1.
@@ -539,7 +657,6 @@ def reset_application():
     for key in list(st.session_state.keys()):
         del st.session_state[key]
     st.session_state['_reset_generation'] = generation
-    st.rerun()
 
 
 def parse_wordbee_text(raw):
@@ -675,20 +792,10 @@ def render_naming_converter():
         project=st.text_input('Project Name (editable)',key=widget_key('naming_project'))
     with col2:
         requester=st.text_input('Requester Name',key=widget_key('naming_requester'))
-    gts=st.session_state.get(widget_key('converter_gts')) or st.session_state.get('shared_gts',get_default_project_code())
+    gts=st.session_state.get('shared_gts',get_default_project_code())
     langs=st.session_state.get('shared_languages',[])
     marketing=st.session_state.get('shared_marketing',False)
     product=st.session_state.get('shared_product',False)
-    # Recover Tab 1 metadata from its uploader when the shared values are stale.
-    tab1_file=st.session_state.get(widget_key('converter_upload'))
-    if tab1_file is not None and (not langs or not (marketing or product)):
-        try:
-            tab1_marketing,tab1_product=process_all_sheets(io.BytesIO(tab1_file.getvalue()))
-            langs=sorted(set(tab1_marketing.get('Language',pd.Series(dtype=str)).tolist()+tab1_product.get('Language',pd.Series(dtype=str)).tolist()))
-            marketing=not tab1_marketing.empty
-            product=not tab1_product.empty
-        except Exception:
-            pass
     # Rebuild the complete Wordbee name live, before Convert is pressed.
     preview_ready = bool(
         re.fullmatch(r'\d+', order.strip())
@@ -705,19 +812,14 @@ def render_naming_converter():
             )['Wordbee Name']
         else:
             preview_value = 'Complete the required fields and Tab 1 data to preview the Wordbee name.'
-        st.markdown(
-            '<div style="border:1px solid rgba(127,127,127,.2);border-radius:16px;'
-            'padding:16px;margin:8px 0">'
-            '<div style="opacity:.7;font-size:.85rem">LIVE WORDBEE NAME PREVIEW</div>'
-            '<div style="font-size:1.65rem;font-weight:700;overflow-wrap:anywhere">'
-            + html.escape(preview_value) + '</div></div>',
-            unsafe_allow_html=True
-        )
+        st.caption('LIVE WORDBEE NAME PREVIEW')
+        if preview_ready:
+            st.code(preview_value, language=None)
+        else:
+            st.info(preview_value)
     st.markdown('#### Information from Tab 1')
-    a,b,c=st.columns(3)
-    a.text_input('GTS ID (from Tab 1)',value=gts,disabled=True)
-    b.text_input('Languages (from Tab 1)',value=', '.join(langs) or 'None detected',disabled=True)
-    c.text_input('Content Type (from Tab 1)',value=' + '.join([x for x,yes in [('Marketing',marketing),('Product',product)] if yes]) or 'None detected',disabled=True)
+    metric_cards([('GTS ID',gts,'hash'),('Languages',len(langs),'languages'),('Content type',' + '.join(x for x,yes in [('Marketing',marketing),('Product',product)] if yes) or 'None','files')])
+    st.caption(' · '.join(LOCALES[l]['flag']+' '+l for l in langs) or 'No languages detected')
     if not langs or not (marketing or product):
         st.info('Upload a workbook in Tab 1 to detect languages and content type before converting.')
     valid_gts=bool(re.fullmatch(r'GTS\d+',gts.strip(),flags=re.I))
@@ -732,13 +834,13 @@ def render_naming_converter():
     if result:
         st.success('Names generated successfully.')
         st.markdown('#### Wordbee Name')
-        st.code(result['Wordbee Name'])
+        st.code(result['Wordbee Name'],language=None)
         st.markdown('#### AEM Names')
         for lang,value in result['AEM Names']:
-            st.caption(lang)
-            st.code(value)
+            st.caption(LOCALES[lang]['flag']+' '+lang)
+            st.code(value,language=None)
         st.markdown('#### Shared Folder Name')
-        st.code(result['Shared Folder Name'])
+        st.code(result['Shared Folder Name'],language=None)
         excel_bytes = make_naming_excel(result, gts.strip(), order.strip(), project.strip(), requester.strip(), langs, marketing, product)
         st.download_button(
             '📥 Download Naming Convention Excel',
@@ -747,18 +849,30 @@ def render_naming_converter():
             mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             key='naming_excel_download',
         )
-    if st.button('🔁 Reset',key='naming_reset'):
-        reset_application()
+        return {f'{gts.strip()} - Naming Convention.xlsx':excel_bytes}
+    return {}
 
 
 def main():
-    tab_converter,tab_naming,tab_aem=st.tabs(['🔗 URL Converter','🏷️ Naming Converter','🌐 AEM URLs'])
+    render_project_overview()
+    tab_converter,tab_naming,tab_aem=st.tabs(['🔗 URL Converter','🏷️ Naming Converter','🌐 AEM Workspace'])
     with tab_converter:
-        render_url_converter()
+        converter_files=render_url_converter()
     with tab_naming:
-        render_naming_converter()
+        naming_files=render_naming_converter()
     with tab_aem:
-        render_aem_urls()
+        aem_files=render_aem_urls()
+    st.divider()
+    files={**{'Conversion/'+k:v for k,v in converter_files.items()},**{'Naming/'+k:v for k,v in naming_files.items()},**aem_files}
+    left,right=st.columns([3,1])
+    with left:
+        if files:
+            st.markdown('#### Project package')
+            st.caption(f'{len(files)} available Excel files · Includes generated naming results and selected AEM URL types. Separate AEM uploads are labeled in their own folder.')
+            gts=st.session_state.get('shared_gts',get_default_project_code())
+            st.download_button('📦 Download complete project package (.zip)',zip_outputs(files),file_name=f'{gts} - Project Package.zip',mime='application/zip',key='project_package',use_container_width=True)
+    with right:
+        st.button('🔁 Reset workspace',key='reset_workspace',on_click=reset_application,use_container_width=True)
 
 
 if __name__=='__main__':
