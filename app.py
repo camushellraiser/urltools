@@ -19,7 +19,7 @@ st.markdown('''<style>
 .hero p {opacity:.88;margin:0;font-size:1.05rem;}
 .pill {display:inline-block;padding:.32rem .68rem;margin:.18rem .18rem .18rem 0;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);font-size:.88rem;}
 [data-testid="stMetric"] {background:rgba(127,127,127,.07);border:1px solid rgba(127,127,127,.15);padding:14px;border-radius:18px;}
-</style><div class="hero"><h1>🌐 Thermo Fisher | URL Tools</h1><p>Marketing URL conversion, Product Inclusion Lists and AEM translation URL generation in one place.</p><br><span class="pill">URL Converter</span><span class="pill">AEM URLs</span><span class="pill">Naming Converter</span><span class="pill">Excel exports</span></div>''', unsafe_allow_html=True)
+</style><div class="hero"><h1>🌐 Thermo Fisher | URL Tools</h1><p>Marketing URL conversion, Product Inclusion Lists and AEM translation URL generation in one place.</p><br><span class="pill">URL Converter</span><span class="pill">Naming Converter</span><span class="pill">AEM URLs</span><span class="pill">Excel exports</span></div>''', unsafe_allow_html=True)
 
 AUTHOR = 'https://author-prod-use1.aemprod.thermofisher.net'
 LOCALES = {
@@ -329,8 +329,19 @@ def make_excel(rows,latam_countries):
 def render_aem_urls():
     st.subheader('🌐 AEM Translation URL Builder')
     st.caption('First sheet only · Automatic locale detection · One worksheet per language · Wrapped Excel URLs')
-    uploaded=st.file_uploader('Drop your translation request Excel here',type=['xlsx','xlsm'],help='Only the first worksheet is analyzed.',key=widget_key('aem_upload'))
-    if not uploaded:
+    shared_file = st.session_state.get(widget_key('converter_upload'))
+    uploaded = st.file_uploader(
+        'Upload a separate translation request Excel (optional)' if shared_file is not None else 'Drop your translation request Excel here',
+        type=['xlsx','xlsm'],
+        help='Only the first worksheet is analyzed. A separate upload overrides the Tab 1 file for this tab only.',
+        key=widget_key('aem_upload')
+    )
+    if uploaded is not None:
+        st.caption(f'Using separate upload: {uploaded.name}')
+    elif shared_file is not None:
+        uploaded = shared_file
+        st.info(f'Using the workbook from Tab 1: {uploaded.name}')
+    if uploaded is None:
         st.info('Upload an .xlsx or .xlsm file to begin. The original workbook is not modified.')
         if st.button('🔁 Reset',key='aem_reset'):
             reset_application()
@@ -597,13 +608,13 @@ def render_naming_converter():
 
 
 def main():
-    tab_converter,tab_aem,tab_naming=st.tabs(['🔗 URL Converter','🌐 AEM URLs','🏷️ Naming Converter'])
+    tab_converter,tab_naming,tab_aem=st.tabs(['🔗 URL Converter','🏷️ Naming Converter','🌐 AEM URLs'])
     with tab_converter:
         render_url_converter()
-    with tab_aem:
-        render_aem_urls()
     with tab_naming:
         render_naming_converter()
+    with tab_aem:
+        render_aem_urls()
 
 
 if __name__=='__main__':
