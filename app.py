@@ -3,7 +3,10 @@ import html
 import re
 import zipfile
 import traceback
-from urllib.parse import urlparse
+import hashlib
+import tempfile
+from pathlib import Path
+from urllib.parse import urlparse, unquote
 
 import pandas as pd
 import streamlit as st
@@ -194,147 +197,273 @@ def render_url_converter():
             if st.button('🔁 Reset',key='converter_reset'):
                 reset_application()
 
-# AEM URLs: original first-sheet translation workflow.
+# AEM URLs: first-sheet translation workflow with a country workspace.
+AEM_URL_TYPES = (
+    'Original URL', 'Local Author', 'Regional Author',
+    'Regional Sites / Rollout', 'Global Author',
+)
+COUNTRY_NAMES = {
+    'de-DE': 'Germany', 'es-ES': 'Spain', 'fr-FR': 'France',
+    'ja-JP': 'Japan', 'ko-KR': 'South Korea', 'zh-CN': 'Mainland China',
+    'pt-BR': 'Brazil', 'zh-TW': 'Taiwan',
+}
+
+
 def clean_header(v):
     return str(v or '').split('\n')[0].strip()
 
 
 def page_path(url):
-    p=urlparse(str(url).strip()).path
-    m=re.search(r'/home/(.+)$',p)
-    if not m:
+    try:
+        parsed = urlparse(str(url).strip())
+        if parsed.scheme.lower() not in ('http', 'https') or not parsed.netloc:
+            return None
+        m = re.search(r'/home/(.+)$', parsed.path)
+        return 'home/' + m.group(1) if m else None
+    except ValueError:
         return None
-    return 'home/'+m.group(1)
 
 
-def urls_for(path,cfg):
-    root,local,regional=cfg['root'],cfg['local'],cfg['regional']
-    nohtml=path[:-5] if path.endswith('.html') else path
+def fallback_page_title(url):
+    path = page_path(url) or ''
+    slug = unquote(path.rstrip('/').rsplit('/', 1)[-1])
+    slug = re.sub(r'\.html$', '', slug, flags=re.I)
+    return re.sub(r'[-_]+', ' ', slug).strip().capitalize() or 'Untitled page'
+
+
+def urls_for(path, cfg):
+    root, local, regional = cfg['root'], cfg['local'], cfg['regional']
+    nohtml = path[:-5] if path.endswith('.html') else path
     return {
-        'Local Author':f'{AUTHOR}/editor.html/content/lifetech/{root}/{local}/{path}',
-        'Regional Author':f'{AUTHOR}/editor.html/content/lifetech/{root}/{regional}/{path}',
-        'Regional Sites / Rollout':f'{AUTHOR}/sites.html/content/lifetech/{root}/{regional}/{nohtml}',
-        'Global Author':f'{AUTHOR}/editor.html/content/lifetech/global/en/{path}',
+        'Local Author': f'{AUTHOR}/editor.html/content/lifetech/{root}/{local}/{path}',
+        'Regional Author': f'{AUTHOR}/editor.html/content/lifetech/{root}/{regional}/{path}',
+        'Regional Sites / Rollout': f'{AUTHOR}/sites.html/content/lifetech/{root}/{regional}/{nohtml}',
+        'Global Author': f'{AUTHOR}/editor.html/content/lifetech/global/en/{path}',
     }
 
 
 def parse(file_bytes):
-    wb=load_workbook(io.BytesIO(file_bytes),data_only=False)
-    ws=wb[wb.sheetnames[0]]
-    header_row=None
-    url_col=None
-    for r in range(1,min(ws.max_row,20)+1):
-        for c in range(1,ws.max_column+1):
-            if 'URL in AEM' in str(ws.cell(r,c).value or ''):
-                header_row,url_col=r,c
+    wb = load_workbook(io.BytesIO(file_bytes), data_only=False)
+    try:
+        ws = wb[wb.sheetnames[0]]
+        header_row = url_col = None
+        for r in range(1, min(ws.max_row, 20) + 1):
+            for c in range(1, ws.max_column + 1):
+                if 'url in aem' in str(ws.cell(r, c).value or '').lower():
+                    header_row, url_col = r, c
+                    break
+            if header_row:
                 break
-        if header_row:
-            break
-    if not header_row:
-        raise ValueError("Could not find the 'URL in AEM' header in the first sheet.")
-    lang_cols={}
-    for c in range(1,ws.max_column+1):
-        h=clean_header(ws.cell(header_row,c).value)
-        if h in LOCALES:
-            lang_cols[h]=c
-    rows=[]
-    for r in range(header_row+1,ws.max_row+1):
-        url=ws.cell(r,url_col).value
-        if not url or not str(url).strip().startswith(('http://','https://')):
-            continue
-        title=ws.cell(r,max(1,url_col-1)).value or ''
-        selected=[lang for lang,c in lang_cols.items() if str(ws.cell(r,c).value or '').strip().lower()=='x']
-        if selected:
-            rows.append((r,str(title),str(url).strip(),selected))
-    return ws.title,rows
-
-
-def style_url_sheet(ws):
-    headers=['Flag','Language','Page Title','Original URL','Local Author','Regional Author','Regional Sites / Rollout','Global Author']
-    ws.append(headers)
-    ws.sheet_view.showGridLines=False
-    for cell in ws[1]:
-        cell.fill=PatternFill('solid',fgColor='0B1F33')
-        cell.font=Font(color='FFFFFF',bold=True)
-        cell.alignment=Alignment(vertical='center',wrap_text=True)
-    ws.row_dimensions[1].height=34
-    for i,w in enumerate([8,28,34,58,70,70,70,70],1):
-        ws.column_dimensions[get_column_letter(i)].width=w
-    ws.freeze_panes='A2'
-
-
-def append_url_row(ws,flag,language,title,original,generated):
-    ws.append([flag,language,title,original,generated['Local Author'],generated['Regional Author'],generated['Regional Sites / Rollout'],generated['Global Author']])
-    r=ws.max_row
-    thin=Side(style='thin',color='D8E2E8')
-    for c in ws[r]:
-        c.alignment=Alignment(vertical='top',wrap_text=True)
-        c.border=Border(bottom=thin)
-    ws.cell(r,1).alignment=Alignment(horizontal='center',vertical='top',wrap_text=True)
-    for col in range(4,9):
-        c=ws.cell(r,col)
-        c.font=Font(color='008000',underline='single')
-        c.hyperlink=c.value
-
-
-def make_excel(rows,latam_countries):
-    wb=Workbook()
-    wb.remove(wb.active)
-    detected=[]
-    for _,_,_,langs in rows:
-        for lang in langs:
-            if lang not in detected:
-                detected.append(lang)
-    for lang in detected:
-        ws=wb.create_sheet(lang[:31])
-        style_url_sheet(ws)
-        for _,title,original,langs in rows:
-            if lang not in langs:
+        if not header_row:
+            raise ValueError("Could not find the 'URL in AEM' header in the first sheet.")
+        title_col = next((c for c in range(1, ws.max_column + 1)
+                          if clean_header(ws.cell(header_row, c).value).lower() == 'page title'),
+                         max(1, url_col - 1))
+        lang_cols = {}
+        for c in range(1, ws.max_column + 1):
+            h = clean_header(ws.cell(header_row, c).value)
+            if h in LOCALES:
+                lang_cols[h] = c
+        # Merge exact repeated URLs, retaining each page's actual language selections.
+        pages = {}
+        for r in range(header_row + 1, ws.max_row + 1):
+            cell = ws.cell(r, url_col)
+            original = str(cell.value or '').strip()
+            if not page_path(original) and cell.hyperlink:
+                original = str(cell.hyperlink.target or '').strip()
+            if not page_path(original):
                 continue
-            path=page_path(original)
-            if not path:
+            selected = [lang for lang, c in lang_cols.items()
+                        if str(ws.cell(r, c).value or '').strip().lower() in ('x', 'yes', '✓', '✔')]
+            if not selected:
                 continue
-            if lang=='es-LATAM':
-                for country in latam_countries:
-                    x=LATAM[country]
-                    cfg={'root':'latin-america','local':x['local'],'regional':x['regional']}
-                    append_url_row(ws,x['flag'],f'es-LATAM — {country}',title,original,urls_for(path,cfg))
+            title = str(ws.cell(r, title_col).value or '').strip()
+            if original not in pages:
+                pages[original] = [r, title, original, selected]
             else:
-                cfg=LOCALES[lang]
-                append_url_row(ws,cfg['flag'],f"{lang} — {cfg['label']}",title,original,urls_for(path,cfg))
-        ws.auto_filter.ref=ws.dimensions
-    info=wb.create_sheet('Locale Map')
-    info.sheet_view.showGridLines=False
-    info.append(['Language','Flag','Local root','Regional / Rollout root'])
-    for lang,cfg in LOCALES.items():
-        if lang=='es-LATAM':
+                entry = pages[original]
+                if not entry[1] and title:
+                    entry[1] = title
+                entry[3] = list(dict.fromkeys(entry[3] + selected))
+        rows = [(r, title or fallback_page_title(original), original, selected)
+                for r, title, original, selected in pages.values()]
+        return ws.title, rows
+    finally:
+        wb.close()
+
+
+def build_aem_groups(rows, latam_countries):
+    """One group per actual destination; shared by the UI and Excel export."""
+    groups = {}
+    for _, title, original, langs in rows:
+        path = page_path(original)
+        if not path:
             continue
-        info.append([lang,cfg['flag'],f"/content/lifetech/{cfg['root']}/{cfg['local']}",f"/content/lifetech/{cfg['root']}/{cfg['regional']}"])
-    for country,x in LATAM.items():
-        info.append([f'es-LATAM — {country}',x['flag'],f"/content/lifetech/latin-america/{x['local']}",f"/content/lifetech/latin-america/{x['regional']}"])
+        for lang in langs:
+            if lang == 'es-LATAM':
+                destinations = [(f'es-LATAM-{country}', country, LATAM[country]['flag'],
+                                 {'root': 'latin-america', **LATAM[country]},
+                                 f'es-LATAM — {country}')
+                                for country in latam_countries if country in LATAM]
+            elif lang in LOCALES:
+                cfg = LOCALES[lang]
+                destinations = [(lang, COUNTRY_NAMES[lang], cfg['flag'], cfg,
+                                 f"{lang} — {cfg['label']}")]
+            else:
+                continue
+            for ident, name, flag, cfg, label in destinations:
+                group = groups.setdefault(ident, {
+                    'id': ident, 'name': name, 'flag': flag,
+                    'locale': cfg['local'] if lang == 'es-LATAM' else lang,
+                    'language': lang, 'excel_label': label,
+                    'local': cfg['local'], 'regional': cfg['regional'], 'pages': [],
+                })
+                if not any(p['urls']['Original URL'] == original for p in group['pages']):
+                    group['pages'].append({'title': title or fallback_page_title(original),
+                                           'urls': {'Original URL': original, **urls_for(path, cfg)}})
+    return list(groups.values())
+
+
+def style_url_sheet(ws, selected_types=AEM_URL_TYPES):
+    headers = ['Flag', 'Language', 'Page Title', *selected_types]
+    ws.append(headers)
+    ws.sheet_view.showGridLines = False
+    for cell in ws[1]:
+        cell.fill = PatternFill('solid', fgColor='0B1F33')
+        cell.font = Font(color='FFFFFF', bold=True)
+        cell.alignment = Alignment(vertical='center', wrap_text=True)
+    ws.row_dimensions[1].height = 34
+    widths = [8, 28, 34] + [58 if t == 'Original URL' else 70 for t in selected_types]
+    for i, width in enumerate(widths, 1):
+        ws.column_dimensions[get_column_letter(i)].width = width
+    ws.freeze_panes = 'A2'
+
+
+def append_url_row(ws, group, page, selected_types):
+    ws.append([group['flag'], group['excel_label'], page['title'],
+               *[page['urls'][t] for t in selected_types]])
+    r = ws.max_row
+    thin = Side(style='thin', color='D8E2E8')
+    for c in ws[r]:
+        c.alignment = Alignment(vertical='top', wrap_text=True)
+        c.border = Border(bottom=thin)
+    # Titles are workbook data, not Excel formulas.
+    ws.cell(r, 3).data_type = 's'
+    ws.cell(r, 1).alignment = Alignment(horizontal='center', vertical='top', wrap_text=True)
+    for col in range(4, 4 + len(selected_types)):
+        c = ws.cell(r, col)
+        c.font = Font(color='008000', underline='single')
+        c.hyperlink = c.value
+
+
+def make_excel(rows, latam_countries, selected_types=AEM_URL_TYPES):
+    selected_types = [t for t in AEM_URL_TYPES if t in selected_types]
+    if not selected_types:
+        raise ValueError('Select at least one URL type before exporting.')
+    groups = build_aem_groups(rows, latam_countries)
+    wb = Workbook()
+    wb.remove(wb.active)
+    # Preserve the existing one-sheet-per-language export, including the combined
+    # es-LATAM sheet. The workspace itself has separate country groups.
+    for group in groups:
+        lang = group['language']
+        if lang not in wb.sheetnames:
+            ws = wb.create_sheet(lang[:31])
+            style_url_sheet(ws, selected_types)
+        else:
+            ws = wb[lang]
+        for page in group['pages']:
+            append_url_row(ws, group, page, selected_types)
+        ws.auto_filter.ref = ws.dimensions
+    info = wb.create_sheet('Locale Map')
+    info.sheet_view.showGridLines = False
+    info.append(['Language', 'Flag', 'Local root', 'Regional / Rollout root'])
+    for lang, cfg in LOCALES.items():
+        if lang == 'es-LATAM':
+            continue
+        info.append([lang, cfg['flag'], f"/content/lifetech/{cfg['root']}/{cfg['local']}", f"/content/lifetech/{cfg['root']}/{cfg['regional']}"])
+    for country, x in LATAM.items():
+        info.append([f'es-LATAM — {country}', x['flag'], f"/content/lifetech/latin-america/{x['local']}", f"/content/lifetech/latin-america/{x['regional']}"])
     for c in info[1]:
-        c.fill=PatternFill('solid',fgColor='0B6B68')
-        c.font=Font(color='FFFFFF',bold=True)
-    for col,w in enumerate([24,10,52,52],1):
-        info.column_dimensions[get_column_letter(col)].width=w
+        c.fill = PatternFill('solid', fgColor='0B6B68')
+        c.font = Font(color='FFFFFF', bold=True)
+    for col, w in enumerate([24, 10, 52, 52], 1):
+        info.column_dimensions[get_column_letter(col)].width = w
     for row in info.iter_rows():
         for c in row:
-            c.alignment=Alignment(vertical='top',wrap_text=True)
-    info.freeze_panes='A2'
-    out=io.BytesIO()
+            c.alignment = Alignment(vertical='top', wrap_text=True)
+    info.freeze_panes = 'A2'
+    out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
 
 
+# The frontend is embedded below so replacing app.py is sufficient. It is served
+# locally as a Streamlit component (no CDN, JavaScript package or network needed).
+AEM_DASHBOARD_HTML = r'''<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:light;--bg:#fff;--surface:#f5f7f8;--text:#172b3a;--muted:#61727e;--line:#dce3e8;--accent:#0b6b68;--hover:#e9f4f2;--success:#167347;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px}
+*{box-sizing:border-box}body{margin:0;padding:2px 2px 8px;background:transparent;color:var(--text)}button,input,select{font:inherit;color:inherit}button,a,input,select{ -webkit-tap-highlight-color:transparent}button{cursor:pointer}button:disabled{cursor:default;opacity:.45}a{color:inherit;text-decoration:none}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}svg{width:16px;height:16px;flex:none;vertical-align:middle} .toolbar{display:flex;align-items:center;gap:12px;margin:4px 0 14px;flex-wrap:wrap}.search{display:flex;align-items:center;gap:9px;flex:1;min-width:200px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:0 12px;color:var(--muted)}.search input{border:0;background:transparent;min-width:0;width:100%;height:42px;outline:none;color:var(--text)}.search:focus-within{border-color:var(--accent)}.search input:focus-visible{outline:none}.page-size{display:flex;align-items:center;gap:8px;color:var(--muted);white-space:nowrap}.page-size select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px}.legend{display:flex;align-items:center;gap:18px;font-size:12px;color:var(--muted);margin:0 0 13px}.legend span{display:flex;align-items:center;gap:6px}.country{border:1px solid var(--line);border-radius:15px;background:var(--bg);margin-bottom:12px;overflow:hidden}.country-head{display:flex;align-items:center;gap:12px;width:100%;border:0;background:transparent;text-align:left;padding:15px 18px}.country-head:hover{background:var(--surface)}.flag{font-size:25px;line-height:1}.country-name{font-size:16px;font-weight:650;line-height:1.4}.country-meta{font-size:12px;color:var(--muted);margin-top:2px}.head-text{flex:1;min-width:0}.chevron{color:var(--muted);transition:transform .15s}.country-head[aria-expanded=true] .chevron{transform:rotate(180deg)}.country-body{padding:0 18px 14px;border-top:1px solid var(--line)}.page{padding:17px 0;border-bottom:1px solid var(--line)}.page:last-child{border-bottom:0}.page-title{display:flex;align-items:baseline;gap:9px;font-size:15px;font-weight:650;line-height:1.4;margin-bottom:11px;overflow-wrap:anywhere}.number{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;font-weight:500;min-width:20px}.aem-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}.split{display:flex;align-items:stretch;min-width:0;min-height:64px;border:1px solid var(--line);border-radius:11px;overflow:hidden;background:var(--bg)}.split.original{background:var(--surface);margin-bottom:9px;min-height:60px}.split.original:last-child{margin-bottom:0}.split a{display:flex;align-items:center;gap:8px;flex:1;min-width:0;padding:10px 12px;line-height:1.25}.split a:hover,.split .copy:hover{background:var(--hover)}.split a:focus-visible,.split button:focus-visible{outline-offset:-3px}.split .label{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px}.label strong{font-weight:600;font-size:13px;overflow-wrap:anywhere}.label small{font-size:12px;color:var(--muted);font-weight:500}.split .open-icon{color:var(--muted);width:14px;height:14px}.split .copy{display:flex;align-items:center;justify-content:center;align-self:stretch;flex:none;width:42px;border:0;border-left:1px solid var(--line);background:transparent;color:var(--muted)}.split .copy.copied{color:var(--success);background:var(--hover)}.original .label strong{font-size:14px}.original .copy{width:48px}.original .globe{width:20px;height:20px;color:var(--accent)}.pagination{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}.pager{display:flex;gap:7px;align-items:center}.pager button,.manual-close{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 10px}.pager button:not(:disabled):hover,.manual-close:hover{background:var(--hover)}.empty{border:1px dashed var(--line);border-radius:10px;padding:18px;text-align:center;color:var(--muted)}.feedback{font-size:12px;color:var(--success);min-height:16px;margin:4px 0}.manual{padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:10px;margin:10px 0}.manual input{width:100%;padding:8px;margin:8px 0;border:1px solid var(--line);border-radius:6px;background:var(--bg)}[hidden]{display:none!important}
+@media(max-width:1000px){.aem-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){.aem-grid{grid-template-columns:1fr}.country-head{padding:12px}.country-body{padding:0 12px 12px}.toolbar{gap:8px}.search{min-width:100%}.pagination{flex-wrap:wrap}}
+</style></head><body>
+<div id="workspace"><div class="toolbar"><label class="search"><span id="search-icon"></span><input id="search" type="search" placeholder="Search page titles or URLs…" aria-label="Search page titles or URLs"></label><label class="page-size">Pages per country <select id="page-size"><option>10</option><option>25</option><option>50</option></select></label></div><div class="legend"><span id="open-legend"></span><span id="copy-legend"></span></div><div id="manual" class="manual" hidden><div>Clipboard access is blocked. Copy the selected address manually.</div><input id="manual-url" readonly aria-label="URL to copy"><button class="manual-close" id="manual-close">Close</button></div><div id="groups"></div><div class="feedback" id="feedback" role="status" aria-live="polite"></div></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const icons={open:'<path d="M13 5h6v6M19 5l-9 9"/><path d="M19 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',check:'<path d="m5 12 4 4L19 6"/>',globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18Z"/>',chevron:'<path d="m6 9 6 6 6-6"/>',search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>'};
+const svg=(name,cls='')=>`<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
+$('search-icon').innerHTML=svg('search');$('open-legend').innerHTML=svg('open')+' Open page';$('copy-legend').innerHTML=svg('copy')+' Copy URL';
+let groups=[],types=[],dataset=null,expanded=new Set(),positions=new Map(),lastHeight=0,feedbackTimer;
+function send(type,extra={}){window.parent.postMessage({isStreamlitMessage:true,type,...extra},'*')}
+function resize(){const h=Math.ceil($('workspace').getBoundingClientRect().height+12);if(h!==lastHeight){lastHeight=h;send('streamlit:setFrameHeight',{height:h})}}
+new ResizeObserver(resize).observe($('workspace'));
+function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
+function validURL(value){try{const u=new URL(value);return ['http:','https:'].includes(u.protocol)}catch{return false}}
+function applyTheme(theme){if(!theme)return;const dark=theme.base==='dark';const vars={'--bg':theme.backgroundColor|| (dark?'#111827':'#fff'),'--surface':theme.secondaryBackgroundColor||(dark?'#202b38':'#f5f7f8'),'--text':theme.textColor||(dark?'#e8eef4':'#172b3a'),'--muted':dark?'#aab8c5':'#61727e','--line':dark?'#394654':'#dce3e8','--accent':dark?'#6dd0c6':'#0b6b68','--hover':dark?'#243d40':'#e9f4f2','--success':dark?'#82d9a8':'#167347'};for(const [k,v] of Object.entries(vars))document.documentElement.style.setProperty(k,v);document.documentElement.style.colorScheme=dark?'dark':'light'}
+async function copyURL(value,button){let ok=false;try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(value);ok=true}}catch{}if(!ok){const t=el('textarea');t.value=value;t.style.cssText='position:fixed;left:-9999px;top:0';document.body.append(t);t.select();try{ok=document.execCommand('copy')}catch{}t.remove()}
+if(ok){button.classList.add('copied');button.innerHTML=svg('check');button.title='Copied';$('feedback').textContent='URL copied to clipboard.';clearTimeout(feedbackTimer);feedbackTimer=setTimeout(()=>{$('feedback').textContent=''},1800);setTimeout(()=>{button.classList.remove('copied');button.innerHTML=svg('copy');button.title=button.getAttribute('aria-label')},1400)}else{$('manual').hidden=false;$('manual-url').value=value;$('manual-url').focus();$('manual-url').select();resize()}}
+$('manual-close').onclick=()=>{$('manual').hidden=true;resize()};
+function split(page,group,type){const value=page.urls[type];if(!validURL(value))return null;const original=type==='Original URL';const box=el('div','split'+(original?' original':''));const a=el('a');a.href=value;a.target='_blank';a.rel='noopener noreferrer';a.title='Open '+type+' in a new tab';a.setAttribute('aria-label',a.title);if(original){const g=el('span');g.innerHTML=svg('globe','globe');a.append(g)}const label=el('span','label');label.append(el('strong','',type==='Regional Sites / Rollout'?'Sites / Rollout':type));if(original)label.append(el('small','','View live website'));else if(type==='Local Author'||type==='Regional Author')label.append(el('small','','('+(type==='Local Author'?group.local:group.regional)+')'));a.append(label);const oi=el('span');oi.innerHTML=svg('open','open-icon');a.append(oi);const b=el('button','copy');b.type='button';b.title='Copy '+type+' URL';b.setAttribute('aria-label',b.title);b.innerHTML=svg('copy');b.onclick=()=>copyURL(value,b);box.append(a,b);return box}
+function render(){const host=$('groups');host.replaceChildren();const q=$('search').value.trim().toLowerCase(),size=Number($('page-size').value);let matches=0;
+for(const group of groups){const pages=group.pages.filter(p=>(p.title+' '+p.urls['Original URL']).toLowerCase().includes(q));if(q&&!pages.length)continue;matches+=pages.length;const section=el('section','country');const head=el('button','country-head');head.type='button';head.setAttribute('aria-expanded',String(expanded.has(group.id)));head.append(el('span','flag',group.flag));const ht=el('span','head-text');ht.append(el('div','country-name',group.name),el('div','country-meta',group.locale+' · '+pages.length+' '+(pages.length===1?'page':'pages')+' · '+pages.length*types.length+' links'));head.append(ht);const ch=el('span');ch.innerHTML=svg('chevron','chevron');head.append(ch);head.onclick=()=>{expanded.has(group.id)?expanded.delete(group.id):expanded.add(group.id);render();const replacement=document.getElementById('head-'+group.id);if(replacement)replacement.focus({preventScroll:true})};head.id='head-'+group.id;section.append(head);
+if(expanded.has(group.id)){const body=el('div','country-body');const max=Math.max(0,Math.ceil(pages.length/size)-1);const pos=Math.min(positions.get(group.id)||0,max);positions.set(group.id,pos);if(!pages.length||!types.length){body.append(el('div','empty',!types.length?'Select at least one URL type to display links.':'No matching pages.'))}else{pages.slice(pos*size,(pos+1)*size).forEach((p,i)=>{const card=el('article','page');const title=el('div','page-title');title.append(el('span','number',String(pos*size+i+1).padStart(2,'0')),el('span','',p.title));card.append(title);if(types.includes('Original URL')){const node=split(p,group,'Original URL');if(node)card.append(node)}const aem=types.filter(t=>t!=='Original URL');if(aem.length){const grid=el('div','aem-grid');for(const t of aem){const node=split(p,group,t);if(node)grid.append(node)}card.append(grid)}body.append(card)});if(max>0){const bar=el('div','pagination');bar.append(el('span','',`${pos*size+1}–${Math.min((pos+1)*size,pages.length)} of ${pages.length} pages`));const pager=el('div','pager');const prev=el('button','','Previous');prev.disabled=pos===0;prev.onclick=()=>{positions.set(group.id,pos-1);render()};const next=el('button','','Next');next.disabled=pos===max;next.onclick=()=>{positions.set(group.id,pos+1);render()};pager.append(prev,el('span','',`${pos+1} / ${max+1}`),next);bar.append(pager);body.append(bar)}}section.append(body)}host.append(section)}
+if(!matches)host.append(el('div','empty',q?'No pages match your search.':'No pages with supported URLs and selected locales.'));resize()}
+$('search').addEventListener('input',()=>{positions.clear();if($('search').value.trim())for(const g of groups)if(g.pages.some(p=>(p.title+' '+p.urls['Original URL']).toLowerCase().includes($('search').value.trim().toLowerCase())))expanded.add(g.id);render()});$('page-size').onchange=()=>{positions.clear();render()};
+window.addEventListener('message',event=>{if(event.source!==window.parent||event.data?.type!=='streamlit:render')return;const args=event.data.args||{};groups=args.groups||[];types=args.types||[];applyTheme(event.data.theme);if(dataset!==args.dataset){dataset=args.dataset;expanded=new Set(groups.length?[groups[0].id]:[]);positions.clear();$('search').value='';$('page-size').value='10';$('manual').hidden=true}else if(!expanded.size&&groups.length===1&&lastHeight===0){expanded.add(groups[0].id)}render()});
+send('streamlit:componentReady',{apiVersion:1});resize();
+</script></body></html>
+'''
+
+
+@st.cache_resource(show_spinner=False)
+def aem_component_directory():
+    directory = tempfile.TemporaryDirectory(prefix='aem_url_workspace_')
+    Path(directory.name, 'index.html').write_text(AEM_DASHBOARD_HTML, encoding='utf-8')
+    return directory
+
+
+def render_aem_dashboard(groups, selected_types, dataset):
+    from streamlit.components.v1 import declare_component
+    component = declare_component('aem_url_workspace', path=aem_component_directory().name)
+    component(groups=groups, types=list(selected_types), dataset=dataset,
+              key=widget_key('aem_workspace'), default=None)
+
+
+def set_aem_url_selection(value):
+    for index in range(len(AEM_URL_TYPES)):
+        st.session_state[widget_key(f'aem_type_{index}')] = value
+
+
 def render_aem_urls():
-    st.subheader('🌐 AEM Translation URL Builder')
-    st.caption('First sheet only · Automatic locale detection · One worksheet per language · Wrapped Excel URLs')
+    st.subheader('🌐 AEM URL Workspace')
+    st.caption('Translation links organized by market · First worksheet only · Excel export')
     shared_file = st.session_state.get(widget_key('converter_upload'))
     uploaded = st.file_uploader(
         'Upload a separate translation request Excel (optional)' if shared_file is not None else 'Drop your translation request Excel here',
-        type=['xlsx','xlsm'],
+        type=['xlsx', 'xlsm'],
         help='Only the first worksheet is analyzed. A separate upload overrides the Tab 1 file for this tab only.',
-        key=widget_key('aem_upload')
+        key=widget_key('aem_upload'),
     )
     if uploaded is not None:
         st.caption(f'Using separate upload: {uploaded.name}')
@@ -343,36 +472,65 @@ def render_aem_urls():
         st.info(f'Using the workbook from Tab 1: {uploaded.name}')
     if uploaded is None:
         st.info('Upload an .xlsx or .xlsm file to begin. The original workbook is not modified.')
-        if st.button('🔁 Reset',key='aem_reset'):
+        if st.button('🔁 Reset', key='aem_reset'):
             reset_application()
         return
+    file_bytes = uploaded.getvalue()
     try:
-        sheet,rows=parse(uploaded.getvalue())
+        sheet, rows = parse(file_bytes)
     except Exception as exc:
         st.error(str(exc))
+        if st.button('🔁 Reset', key='aem_reset'):
+            reset_application()
         return
-    langs=sorted({lang for _,_,_,selected in rows for lang in selected})
-    c1,c2,c3=st.columns(3)
-    c1.metric('First sheet',sheet)
-    c2.metric('Pages with selections',len(rows))
-    c3.metric('Languages detected',len(langs))
-    st.markdown('### Detected languages')
-    st.markdown(' '.join(f"**{LOCALES[lang]['flag']} {lang}**" for lang in langs) if langs else 'No languages selected.')
-    latam_countries=list(LATAM)
+    st.caption(f'Source worksheet: {sheet}')
+    langs = sorted({lang for _, _, _, selected in rows for lang in selected})
+    latam_countries = list(LATAM)
     if 'es-LATAM' in langs:
-        st.info('es-LATAM is selected. Choose the Latin America destinations to generate.')
-        latam_countries=st.multiselect('LATAM destinations',list(LATAM),default=list(LATAM),key=widget_key('aem_latam'))
-    with st.expander('Preview detected pages',expanded=True):
-        for _,title,url,selected in rows:
-            st.markdown(f"**{title or 'Untitled page'}**  \n{url}  \n"+' · '.join(f"{LOCALES[lang]['flag']} {lang}" for lang in selected))
-    try:
-        output=make_excel(rows,latam_countries)
-    except Exception as exc:
-        st.error(f'Could not generate Excel: {exc}')
-        return
-    st.success('Your URL workbook is ready — each detected language has its own worksheet.')
-    st.download_button('⬇️ Download generated Excel',output,file_name='aem_translation_urls.xlsx',mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',use_container_width=True,key='aem_download')
-    if st.button('🔁 Reset',key='aem_reset'):
+        latam_countries = st.multiselect('LATAM destinations', list(LATAM), default=list(LATAM), key=widget_key('aem_latam'))
+    groups = build_aem_groups(rows, latam_countries)
+    # Read selection state before rendering the metrics; callbacks run before reruns.
+    for index in range(len(AEM_URL_TYPES)):
+        st.session_state.setdefault(widget_key(f'aem_type_{index}'), True)
+    selected_types = [t for i, t in enumerate(AEM_URL_TYPES)
+                      if st.session_state[widget_key(f'aem_type_{i}')]]
+    unique_pages = len({p['urls']['Original URL'] for g in groups for p in g['pages']})
+    page_locale_pairs = sum(len(g['pages']) for g in groups)
+    c1, c2, c3 = st.columns(3)
+    c1.metric('Unique pages', unique_pages)
+    c2.metric('Countries', len(groups))
+    c3.metric('Selected links', page_locale_pairs * len(selected_types))
+    with st.container():
+        heading, select_col, clear_col = st.columns([3, 1, 1])
+        heading.markdown('#### URL types')
+        select_col.button('Select all', key=widget_key('aem_select_all'), on_click=set_aem_url_selection, args=(True,), use_container_width=True)
+        clear_col.button('Unselect all', key=widget_key('aem_unselect_all'), on_click=set_aem_url_selection, args=(False,), use_container_width=True)
+        columns = st.columns(3)
+        for index, label in enumerate(AEM_URL_TYPES):
+            columns[index % 3].checkbox(label, key=widget_key(f'aem_type_{index}'))
+        st.caption('Choose the URL types to display and include in the Excel export.')
+    st.divider()
+    if not groups:
+        st.info('No supported pages with selected destinations were found in the first worksheet.')
+    else:
+        dataset = hashlib.sha256(file_bytes + repr(latam_countries).encode('utf-8')).hexdigest()
+        render_aem_dashboard(groups, selected_types, dataset)
+    st.divider()
+    st.markdown('#### 📗 Excel export')
+    st.caption('All selected destinations and pages · One worksheet per language · Clickable hyperlinks. Search and pagination affect the preview only.')
+    if groups and selected_types:
+        try:
+            output = make_excel(rows, latam_countries, selected_types)
+            st.download_button('⬇️ Download generated Excel', output, file_name='aem_translation_urls.xlsx',
+                               mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                               use_container_width=True, key='aem_download')
+        except Exception as exc:
+            st.error(f'Could not generate Excel: {exc}')
+    else:
+        st.button('⬇️ Download generated Excel', disabled=True, use_container_width=True, key='aem_download_disabled')
+        if not selected_types:
+            st.caption('Select at least one URL type to enable Excel export.')
+    if st.button('🔁 Reset', key='aem_reset'):
         reset_application()
 
 
