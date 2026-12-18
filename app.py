@@ -159,7 +159,7 @@ def process_all_sheets(file, with_stats=False):
                 try:
                     path=urlparse(murl.strip()).path.rstrip("/")
                     cleaned='/home/'+re.sub(r'.*?/home/','',path)
-                    cleaned=re.sub(r'\.html($|[\?#])',r'\1',cleaned)
+                    cleaned=re.sub(r'\.html/*$', '', cleaned, flags=re.IGNORECASE)
                 except (ValueError,TypeError):
                     continue
                 for col,lang in lang_cols.items():
@@ -217,7 +217,7 @@ def project_data(uploaded):
     if uploaded is None:
         return None
     data = uploaded.getvalue()
-    digest = hashlib.sha256(data).hexdigest()
+    digest = hashlib.sha256(b"tab1-url-normalization-v3\0" + data).hexdigest()
     cached = st.session_state.get('_project_cache')
     if cached and cached[0] == digest:
         return cached[1]
