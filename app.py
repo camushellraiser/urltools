@@ -157,7 +157,7 @@ def process_all_sheets(file, with_stats=False):
                         product_records.append({'Product ID':pid,'Language':lang})
             elif murl:
                 try:
-                    path=urlparse(murl).path
+                    path=urlparse(murl.strip()).path.rstrip("/")
                     cleaned='/home/'+re.sub(r'.*?/home/','',path)
                     cleaned=re.sub(r'\.html($|[\?#])',r'\1',cleaned)
                 except (ValueError,TypeError):
