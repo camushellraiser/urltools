@@ -5,7 +5,7 @@ import zipfile
 import hashlib
 import tempfile
 from pathlib import Path
-from urllib.parse import urlparse, unquote
+from urllib.parse import urlparse, unquote, quote
 
 import pandas as pd
 import streamlit as st
@@ -565,7 +565,7 @@ async function copyURL(value,button){let ok=false;try{if(navigator.clipboard&&na
 if(ok){button.classList.add('copied');button.innerHTML=svg('check');button.title='Copied';$('feedback').textContent='Copied to clipboard.';clearTimeout(feedbackTimer);feedbackTimer=setTimeout(()=>{$('feedback').textContent=''},1800);setTimeout(()=>{button.classList.remove('copied');button.innerHTML=svg('copy');button.title=button.getAttribute('aria-label')},1400)}else{$('manual').hidden=false;$('manual-url').value=value;$('manual-url').focus();$('manual-url').select();resize()}}
 $('manual-close').onclick=()=>{$('manual').hidden=true;resize()};
 function split(page,group,type){const value=page.urls[type];if(type==='Localized path'){if(typeof value!=='string'||!value.startsWith('/content/'))return null;const box=el('div','split');const body=el('div','copy-only');const mark=el('span');mark.innerHTML=svg('network');const label=el('span','label');label.append(el('strong','','Localized path'),el('small','','('+group.regional+')'));body.append(mark,label);const b=el('button','copy');b.type='button';b.title='Copy localized path';b.setAttribute('aria-label',b.title);b.innerHTML=svg('copy');b.onclick=()=>copyURL(value,b);box.append(body,b);return box}if(!validURL(value))return null;const original=type==='Original URL';const box=el('div','split'+(original?' original':''));const a=el('a');a.href=value;a.target='_blank';a.rel='noopener noreferrer';a.title='Open '+type+' in a new tab';a.setAttribute('aria-label',a.title);if(original){const g=el('span');g.innerHTML=svg('globe','globe');a.append(g)}const label=el('span','label');label.append(el('strong','',type==='Regional Sites / Rollout'?'Sites / Rollout':type));if(original)label.append(el('small','','View live website'));else if(type==='Local Author'||type==='Regional Author')label.append(el('small','','('+(type==='Local Author'?group.local:group.regional)+')'));a.append(label);const oi=el('span');oi.innerHTML=svg('open','open-icon');a.append(oi);const b=el('button','copy');b.type='button';b.title='Copy '+type+' URL';b.setAttribute('aria-label',b.title);b.innerHTML=svg('copy');b.onclick=()=>copyURL(value,b);box.append(a,b);return box}
-function renderNames(){const host=$('groups');host.replaceChildren();for(const item of names){const card=el('section','name-card'+(item.preview?' preview':''));const head=el(item.collapsible?'button':'div','country-head');if(item.collapsible){head.type='button';head.setAttribute('aria-expanded',String(expanded.has(item.id)));head.onclick=()=>{expanded.has(item.id)?expanded.delete(item.id):expanded.add(item.id);render()}}const mark=el('span','flag',item.flag||'');if(!item.flag)mark.innerHTML=svg(item.icon||'files');const title=el('span','head-text');title.append(el('div','country-name',item.title));if(item.subtitle)title.append(el('div','country-meta',item.subtitle));head.append(mark,title);if(item.collapsible){const ch=el('span');ch.innerHTML=svg('chevron','chevron');head.append(ch)}card.append(head);if(!item.collapsible||expanded.has(item.id)){for(const row of item.rows){const line=el('div','name-value');if(row.flag){const flag=el('span','flag',row.flag);flag.title=row.locale||'';line.append(flag)}if(row.locale)line.append(el('small','country-meta',row.locale));const value=el('span','',row.value);line.append(value);const b=el('button','copy');b.type='button';b.title='Copy '+item.title+(row.locale?' '+row.locale:'');b.setAttribute('aria-label',b.title);b.innerHTML=svg('copy');b.onclick=()=>copyURL(row.value,b);line.append(b);card.append(line)}}host.append(card)}resize()}
+function renderNames(){const host=$('groups');host.replaceChildren();for(const item of names){const card=el('section','name-card'+(item.preview?' preview':''));const head=el(item.collapsible?'button':'div','country-head');if(item.collapsible){head.type='button';head.setAttribute('aria-expanded',String(expanded.has(item.id)));head.onclick=()=>{expanded.has(item.id)?expanded.delete(item.id):expanded.add(item.id);render()}}const mark=el('span','flag',item.flag||'');if(!item.flag)mark.innerHTML=svg(item.icon||'files');const title=el('span','head-text');title.append(el('div','country-name',item.title));if(item.subtitle)title.append(el('div','country-meta',item.subtitle));head.append(mark,title);if(item.collapsible){const ch=el('span');ch.innerHTML=svg('chevron','chevron');head.append(ch)}card.append(head);if(!item.collapsible||expanded.has(item.id)){for(const row of item.rows){const line=el('div','name-value');if(row.flag){const flag=el('span','flag',row.flag);flag.title=row.locale||'';line.append(flag)}if(row.locale)line.append(el('small','country-meta',row.locale));const value=el('span','',row.value);if(row.email_body)value.style.whiteSpace='pre-wrap';line.append(value);const b=el('button','copy');b.type='button';b.title='Copy '+item.title+(row.locale?' '+row.locale:'');b.setAttribute('aria-label',b.title);b.innerHTML=svg('copy');b.onclick=()=>copyURL(row.value,b);line.append(b);card.append(line);if(row.specialist){const contact=el('div','name-value specialist');const details=el('div','specialist-details');details.append(el('small','country-meta','Language Specialist'),el('strong','',row.specialist));if(row.email)details.append(el('small','country-meta',row.email));contact.append(details);if(row.email){const cb=el('button','copy');cb.type='button';cb.title='Copy email only';cb.setAttribute('aria-label',cb.title);cb.innerHTML=svg('copy');cb.onclick=()=>copyURL(row.email,cb);contact.append(cb)}card.append(contact)}}}host.append(card)}resize()}
 function render(){if(mode.startsWith('naming')){renderNames();return}const host=$('groups');host.replaceChildren();const q=$('search').value.trim().toLowerCase(),size=Number($('page-size').value);let matches=0;
 for(const group of groups){const pages=group.pages.filter(p=>(p.title+' '+Object.values(p.urls).join(' ')).toLowerCase().includes(q));if(q&&!pages.length)continue;matches+=pages.length;const section=el('section','country');const head=el('button','country-head');head.type='button';head.setAttribute('aria-expanded',String(expanded.has(group.id)));head.append(el('span','flag',group.flag));const ht=el('span','head-text');ht.append(el('div','country-name',group.name),el('div','country-meta',group.locale+' · '+pages.length+' '+(pages.length===1?'page':'pages')+' · '+pages.length*types.length+(mode==='marketing'?' values':' links')));head.append(ht);const ch=el('span');ch.innerHTML=svg('chevron','chevron');head.append(ch);head.onclick=()=>{expanded.has(group.id)?expanded.delete(group.id):expanded.add(group.id);render();const replacement=document.getElementById('head-'+group.id);if(replacement)replacement.focus({preventScroll:true})};head.id='head-'+group.id;section.append(head);
 if(expanded.has(group.id)){const body=el('div','country-body');const max=Math.max(0,Math.ceil(pages.length/size)-1);const pos=Math.min(positions.get(group.id)||0,max);positions.set(group.id,pos);if(!pages.length||!types.length){body.append(el('div','empty',!types.length?'Select at least one URL type to display links.':'No matching pages.'))}else{pages.slice(pos*size,(pos+1)*size).forEach((p,i)=>{const card=el('article','page');const title=el('div','page-title');title.append(el('span','number',String(pos*size+i+1).padStart(2,'0')),el('span','',p.title));card.append(title);if(mode==='marketing'){const grid=el('div','marketing-grid');for(const t of types){const node=split(p,group,t);if(node)grid.append(node)}card.append(grid)}else{if(types.includes('Original URL')){const node=split(p,group,'Original URL');if(node)card.append(node)}const aem=types.filter(t=>t!=='Original URL');if(aem.length){const grid=el('div','aem-grid');for(const t of aem){const node=split(p,group,t);if(node)grid.append(node)}card.append(grid)}}body.append(card)});if(max>0){const bar=el('div','pagination');bar.append(el('span','',`${pos*size+1}–${Math.min((pos+1)*size,pages.length)} of ${pages.length} pages`));const pager=el('div','pager');const prev=el('button','','Previous');prev.disabled=pos===0;prev.onclick=()=>{positions.set(group.id,pos-1);render()};const next=el('button','','Next');next.disabled=pos===max;next.onclick=()=>{positions.set(group.id,pos+1);render()};pager.append(prev,el('span','',`${pos+1} / ${max+1}`),next);bar.append(pager);body.append(bar)}}section.append(body)}host.append(section)}
@@ -727,6 +727,22 @@ def parse_wordbee_text(raw):
     return {'order': order, 'request': request, 'requester': requester}
 
 
+LANGUAGE_SPECIALISTS = {
+    'de-DE': ('Susanne Krause', 'susanne.krause@thermofisher.com'),
+    'ja-JP': ('Takumi Toba', 'takumi.toba@thermofisher.com'),
+    'fr-FR': ('Yohann Helias', 'yohann.helias@thermofisher.com'),
+    'zh-CN': ('Beth Wang', 'chunhe.wang@thermofisher.com'),
+    'ko-KR': ('Hyeokjun Park', 'hyeokjun.park@thermofisher.com'),
+    'es-ES': ('Natalia Gómez', 'natalia.gomez2@thermofisher.com'),
+}
+
+
+def quote_request(result, order):
+    subject = result['Wordbee - Project Name']
+    body = f"Hello,\n\nPlease provide a quote for this project. Files have been attached to the request.\n\nReference:    {subject}\nOrder Id:      {order}\n\nBest regards,\nEmmanuel"
+    return subject, body
+
+
 def build_naming_results(order,project,requester,gts,languages,marketing,product):
     words = requester.strip().split()
     if len(words)<2:
@@ -736,7 +752,8 @@ def build_naming_results(order,project,requester,gts,languages,marketing,product
     base = f'{stem}_{project.strip()}'
     suffix = ('_AEM' if marketing else '')+('_PDP' if product else '')
     return {
-        'Wordbee Name':f'GTS-{order}-{base}{suffix}',
+        'Wordbee - Order Name':f'{base}{suffix}',
+        'Wordbee - Project Name':f'GTS-{order}-{base}{suffix}',
         'AEM Names':[(lang,f'{base}_{LANGUAGE_SUFFIXES[lang]}') for lang in languages if lang in LANGUAGE_SUFFIXES],
         'Shared Folder Name':stem,
     }
@@ -749,28 +766,28 @@ def make_naming_excel(result, gts, order, project, requester, languages, marketi
     ws.title = 'Naming Convention'
     ws.sheet_view.showGridLines = False
     ws.freeze_panes = 'A5'
-    ws.merge_cells('A1:C1')
+    ws.merge_cells('A1:E1')
     ws['A1'] = 'NAMING CONVENTION'
     ws['A1'].fill = PatternFill('solid', fgColor='0B1F33')
     ws['A1'].font = Font(name='Aptos Display', size=18, bold=True, color='FFFFFF')
     ws['A1'].alignment = Alignment(vertical='center', indent=1)
     ws.row_dimensions[1].height = 42
-    ws.merge_cells('A2:C2')
+    ws.merge_cells('A2:E2')
     ws['A2'] = f'{gts}  |  Wordbee Order {order}'
     ws['A2'].font = Font(name='Aptos', size=11, color='0B6B68', bold=True)
     ws['A2'].alignment = Alignment(vertical='center', indent=1)
     ws.row_dimensions[2].height = 28
-    for col, width in [('A', 24), ('B', 76), ('C', 24)]:
+    for col, width in [('A', 24), ('B', 76), ('C', 24), ('D', 28), ('E', 48)]:
         ws.column_dimensions[col].width = width
-    for cell, value in zip(ws[4], ['TYPE', 'GENERATED NAME', 'LANGUAGE']):
+    for cell, value in zip(ws[4], ['TYPE', 'GENERATED NAME', 'LANGUAGE', 'LANGUAGE SPECIALIST', 'EMAIL']):
         cell.value = value
         cell.fill = PatternFill('solid', fgColor='0B6B68')
         cell.font = Font(name='Aptos', bold=True, color='FFFFFF')
         cell.alignment = Alignment(vertical='center', wrap_text=True)
     ws.row_dimensions[4].height = 28
-    records = [('Wordbee Name', result['Wordbee Name'], 'All selected languages')]
-    records += [('AEM Name', value, lang) for lang, value in result['AEM Names']]
-    records.append(('Shared Folder Name', result['Shared Folder Name'], 'Shared'))
+    records = [(k, result[k], 'All selected languages', '', '') for k in ('Wordbee - Order Name', 'Wordbee - Project Name')]
+    records += [('AEM Name', value, lang, *LANGUAGE_SPECIALISTS.get(lang, ('Pending assignment', ''))) for lang, value in result['AEM Names']]
+    records.append(('Shared Folder Name', result['Shared Folder Name'], 'Shared', '', ''))
     for index, record in enumerate(records, start=5):
         ws.append(list(record))
         ws.row_dimensions[index].height = 46
@@ -781,7 +798,7 @@ def make_naming_excel(result, gts, order, project, requester, languages, marketi
                 cell.fill = PatternFill('solid', fgColor='EFF6F5')
         ws.cell(index, 1).font = Font(name='Aptos', bold=True, color='0B1F33')
         ws.cell(index, 2).font = Font(name='Aptos', color='008000', size=11)
-    ws.auto_filter.ref = f'A4:C{ws.max_row}'
+    ws.auto_filter.ref = f'A4:E{ws.max_row}'
     meta = wb.create_sheet('Request Details')
     meta.sheet_view.showGridLines = False
     meta.append(['FIELD', 'VALUE'])
@@ -803,6 +820,20 @@ def make_naming_excel(result, gts, order, project, requester, languages, marketi
             cell.alignment = Alignment(vertical='center', wrap_text=True)
         meta.row_dimensions[row[0].row].height = 30
     meta.freeze_panes = 'A2'
+    email_sheet = wb.create_sheet('Quote Request Email')
+    subject, body = quote_request(result, order)
+    email_sheet.append(['FIELD', 'VALUE'])
+    for entry in [('Recipient', 'TFS-eBiz (address not confirmed)'), ('Subject', subject), ('Email body', body)]:
+        email_sheet.append(entry)
+    email_sheet.column_dimensions['A'].width = 24
+    email_sheet.column_dimensions['B'].width = 110
+    email_sheet.row_dimensions[4].height = 180
+    for row in email_sheet.iter_rows():
+        for cell in row:
+            cell.alignment = Alignment(vertical='top', wrap_text=True)
+    for cell in email_sheet[1]:
+        cell.fill = PatternFill('solid', fgColor='0B1F33')
+        cell.font = Font(color='FFFFFF', bold=True)
     output = io.BytesIO()
     wb.save(output)
     return output.getvalue()
@@ -835,12 +866,12 @@ def render_naming_converter():
         st.info('Upload a workbook in URL Converter to detect languages and content type before converting.')
     valid_gts=bool(re.fullmatch(r'GTS\d+',gts.strip(),flags=re.I))
     ready=bool(re.fullmatch(r'\d+',order.strip()) and project.strip() and len(requester.strip().split())>=2 and valid_gts and langs and (marketing or product))
-    signature=(order,project,requester,gts,tuple(langs),marketing,product)
+    signature=(order,project,requester,gts,tuple(langs),marketing,product,'naming-v2')
     if st.session_state.get('naming_result_signature') != signature:
         st.session_state.pop('naming_result',None)
     if ready:
         preview=build_naming_results(order.strip(),project.strip(),requester.strip(),gts.strip(),langs,marketing,product)
-        render_aem_dashboard([],(), 'naming-preview',mode='naming_preview',names=[{'id':'preview','title':'Live Wordbee name preview','icon':'pen','preview':True,'rows':[{'value':preview['Wordbee Name']}]}])
+        render_aem_dashboard([],(), 'naming-preview',mode='naming_preview',names=[{'id':'preview_'+str(i),'title':'Live '+k+' preview','icon':'pen','preview':True,'rows':[{'value':preview[k]}]} for i,k in enumerate(('Wordbee - Order Name','Wordbee - Project Name'))])
     elif raw.strip() or order.strip() or project.strip() or requester.strip():
         st.caption('Complete the required fields and Tab 1 data to preview the Wordbee name.')
     _,middle,_=st.columns([1,2,1])
@@ -850,10 +881,17 @@ def render_naming_converter():
             st.session_state['naming_result_signature']=signature
     result=st.session_state.get('naming_result')
     if result:
-        names=[{'id':'wordbee','title':'Wordbee Name','icon':'pen','rows':[{'value':result['Wordbee Name']}]},
-               {'id':'aem_names','title':'AEM Names','subtitle':f"{len(result['AEM Names'])} languages",'icon':'languages','collapsible':True,'rows':[{'value':value,'flag':LOCALES[lang]['flag'],'locale':lang} for lang,value in result['AEM Names']]},
+        names=[{'id':'wordbee_order','title':'Wordbee - Order Name','icon':'pen','rows':[{'value':result['Wordbee - Order Name']}]},
+               {'id':'wordbee_project','title':'Wordbee - Project Name','icon':'pen','rows':[{'value':result['Wordbee - Project Name']}]},
+               {'id':'aem_names','title':'AEM Names','subtitle':f"{len(result['AEM Names'])} languages",'icon':'languages','collapsible':True,'rows':[{'value':value,'flag':LOCALES[lang]['flag'],'locale':lang,'specialist':LANGUAGE_SPECIALISTS.get(lang, ('Pending assignment',''))[0],'email':LANGUAGE_SPECIALISTS.get(lang, ('',''))[1]} for lang,value in result['AEM Names']]},
                {'id':'folder','title':'Shared Folder Name','icon':'files','rows':[{'value':result['Shared Folder Name']}]}]
         render_aem_dashboard([],(), 'naming-results',mode='naming',names=names)
+        subject, body = quote_request(result, order.strip())
+        with st.container(border=True):
+            section_heading('Quote Request Email','files','Automatically generated from project information.')
+            render_aem_dashboard([],(), 'quote-email',mode='naming_quote',names=[{'id':'subject','title':'Subject','icon':'pen','rows':[{'value':subject}]},{'id':'body','title':'Email body','icon':'files','rows':[{'value':body,'email_body':True}]}])
+            st.caption('Recipient: TFS-eBiz — enter the address in Outlook. Verify the files are attached to the request before sending.')
+            st.link_button('Open in Outlook / default mail app', 'mailto:?subject='+quote(subject,safe='')+'&body='+quote(body,safe=''), use_container_width=True)
         excel_bytes=make_naming_excel(result,gts.strip(),order.strip(),project.strip(),requester.strip(),langs,marketing,product)
         st.download_button(':material/download: Download Naming Convention Excel',excel_bytes,file_name=f'{gts.strip()} - Naming Convention.xlsx',mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',key='naming_excel_download',use_container_width=True)
         return {f'{gts.strip()} - Naming Convention.xlsx':excel_bytes}
