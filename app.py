@@ -334,7 +334,7 @@ def render_url_converter():
         empty_card('Product Inclusion Lists','No product entries detected.','package')
     return buffers_all
 
-# AEM URLs: first-sheet translation workflow with a country workspace.
+# AEM URLs: multi-sheet translation workflow with a country workspace.
 AEM_URL_TYPES = (
     'Original URL', 'Local Author', 'Regional Author',
     'Regional Sites / Rollout', 'Global Author',
@@ -355,7 +355,7 @@ def page_path(url):
         parsed = urlparse(str(url).strip())
         if parsed.scheme.lower() not in ('http', 'https') or not parsed.netloc:
             return None
-        m = re.search(r'/home/(.+)$', parsed.path)
+        m = re.search(r'/home/(.+)$', parsed.path.rstrip('/'))
         return 'home/' + m.group(1) if m else None
     except ValueError:
         return None
@@ -381,50 +381,49 @@ def urls_for(path, cfg):
 
 def parse(file_bytes):
     wb = load_workbook(io.BytesIO(file_bytes), data_only=False)
+    pages = {}
+    sources = []
     try:
-        ws = wb[wb.sheetnames[0]]
-        header_row = url_col = None
-        for r in range(1, min(ws.max_row, 20) + 1):
-            for c in range(1, ws.max_column + 1):
-                if 'url in aem' in str(ws.cell(r, c).value or '').lower():
-                    header_row, url_col = r, c
+        for ws in wb:
+            header_row = None
+            lang_cols = {}
+            for r in range(1, min(ws.max_row, 20) + 1):
+                lang_cols = {lang: c for c in range(1, ws.max_column + 1)
+                             if (lang := normalize_lang_column(clean_header(ws.cell(r, c).value))) in LOCALES}
+                if lang_cols:
+                    header_row = r
                     break
-            if header_row:
-                break
-        if not header_row:
-            raise ValueError("Could not find the 'URL in AEM' header in the first sheet.")
-        title_col = next((c for c in range(1, ws.max_column + 1)
-                          if clean_header(ws.cell(header_row, c).value).lower() == 'page title'),
-                         max(1, url_col - 1))
-        lang_cols = {}
-        for c in range(1, ws.max_column + 1):
-            h = normalize_lang_column(clean_header(ws.cell(header_row, c).value))
-            if h in LOCALES:
-                lang_cols[h] = c
-        # Merge exact repeated URLs, retaining each page's actual language selections.
-        pages = {}
-        for r in range(header_row + 1, ws.max_row + 1):
-            cell = ws.cell(r, url_col)
-            original = str(cell.value or '').strip()
-            if not page_path(original) and cell.hyperlink:
-                original = str(cell.hyperlink.target or '').strip()
-            if not page_path(original):
+            if header_row is None:
                 continue
-            selected = [lang for lang, c in lang_cols.items()
-                        if str(ws.cell(r, c).value or '').strip().lower() in ('x', 'yes', '✓', '✔')]
-            if not selected:
-                continue
-            title = str(ws.cell(r, title_col).value or '').strip()
-            if original not in pages:
-                pages[original] = [r, title, original, selected]
-            else:
-                entry = pages[original]
-                if not entry[1] and title:
-                    entry[1] = title
-                entry[3] = list(dict.fromkeys(entry[3] + selected))
+            title_col = next((c for c in range(1, ws.max_column + 1)
+                              if clean_header(ws.cell(header_row, c).value).lower() == 'page title'), None)
+            for r in range(header_row + 1, ws.max_row + 1):
+                selected = [lang for lang, c in lang_cols.items()
+                            if str(ws.cell(r, c).value or '').strip().lower() in ('x', 'yes', '✓', '✔')]
+                if not selected:
+                    continue
+                title = str(ws.cell(r, title_col).value or '').strip() if title_col else ''
+                for c in range(1, ws.max_column + 1):
+                    if c in lang_cols.values():
+                        continue
+                    cell = ws.cell(r, c)
+                    original = str(cell.value or '').strip()
+                    if not page_path(original) and cell.hyperlink:
+                        original = str(cell.hyperlink.target or '').strip()
+                    if not page_path(original):
+                        continue
+                    if ws.title not in sources:
+                        sources.append(ws.title)
+                    if original not in pages:
+                        pages[original] = [r, title, original, selected.copy()]
+                    else:
+                        entry = pages[original]
+                        if not entry[1] and title:
+                            entry[1] = title
+                        entry[3] = list(dict.fromkeys(entry[3] + selected))
         rows = [(r, title or fallback_page_title(original), original, selected)
                 for r, title, original, selected in pages.values()]
-        return ws.title, rows
+        return ', '.join(sources) or 'None with supported pages', rows
     finally:
         wb.close()
 
@@ -626,7 +625,7 @@ def render_aem_selectors(groups):
 
 
 def render_aem_urls():
-    section_heading('AEM URL Workspace','globe','Translation links organized by market · First worksheet only · Excel export')
+    section_heading('AEM URL Workspace','globe','Translation links organized by market · All worksheets · Excel export')
     shared_file = st.session_state.get(upload_key('converter_upload'))
     separate = st.file_uploader('Upload a separate translation request Excel (optional)' if shared_file is not None else 'Drop your translation request Excel here',type=['xlsx','xlsm'],help='A separate upload overrides the shared workbook for this tab only.',key=upload_key('aem_upload'))
     uploaded = separate if separate is not None else shared_file
@@ -644,7 +643,7 @@ def render_aem_urls():
     except Exception as exc:
         st.error(str(exc))
         return {}
-    st.caption(f'Source worksheet: {sheet}')
+    st.caption(f'Source worksheets: {sheet}')
     langs=sorted({lang for _,_,_,selected in rows for lang in selected})
     latam_countries=list(LATAM)
     if 'es-LATAM' in langs:
@@ -654,7 +653,7 @@ def render_aem_urls():
     dataset=hashlib.sha256(file_bytes+repr(latam_countries).encode()).hexdigest()
     render_aem_dashboard(groups,selected_types,dataset)
     if not groups:
-        st.info('No supported pages with selected destinations were found in the first worksheet.')
+        st.info('No supported pages with selected destinations were found in any worksheet.')
     st.divider()
     st.markdown('#### :material/table_view: Excel export')
     st.caption('All selected destinations and pages · One worksheet per language · Clickable hyperlinks. Search and pagination affect the preview only.')
